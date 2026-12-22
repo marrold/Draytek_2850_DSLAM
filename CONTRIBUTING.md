@@ -35,7 +35,7 @@ sh tests/test-firmware-install.sh      # vdsl-firmware-install and extract-fw.py
 sh tests/test-static.sh                # shell, Python and LuCI syntax, shellcheck, host builds of lacd and metanoia-ctl
 ```
 
-The `lacd` bench is separate: `sudo openwrt/package/network/lacd/test/bench.sh` (about 12 minutes) runs lacd against two xl2tpd LNSes, PPPoE clients in network namespaces and FreeRADIUS. It needs root and changes the PPP and FreeRADIUS secrets while it runs, so use a VM, or let CI run it: it runs on pull requests that touch lacd, and a release waits for it ([docs/LAC.md](docs/LAC.md#test-bench)).
+The `lacd` bench is separate: `sudo openwrt/package/network/lacd/test/bench.sh` (about 6 minutes) runs lacd against two xl2tpd LNSes, PPPoE clients in network namespaces and FreeRADIUS. It needs root and changes the PPP and FreeRADIUS secrets while it runs, so use a VM, or let CI run it: it runs on pull requests that touch lacd, and a release waits for it ([docs/LAC.md](docs/LAC.md#test-bench)).
 
 ## Building
 

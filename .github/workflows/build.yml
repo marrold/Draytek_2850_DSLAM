@@ -6,7 +6,7 @@
 #   manual run    -> same as a pull request
 #
 # The draft also needs tests/run.sh (test.yml) and the lacd bench
-# (lacd-bench.yml, about 12 minutes) to pass; both are called below, and also
+# (lacd-bench.yml, about 6 minutes) to pass; both are called below, and also
 # run on their own (every push / pull requests touching lacd).
 #
 # Always PUBLIC=1: the Metanoia DSP firmware is proprietary and must not be in
