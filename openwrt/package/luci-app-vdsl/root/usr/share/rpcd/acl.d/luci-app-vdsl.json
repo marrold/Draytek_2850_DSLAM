@@ -5,6 +5,8 @@
 			"file": {
 				"/tmp/vdsl.status": [ "read" ],
 				"/tmp/vdsl.package": [ "read" ],
+				"/tmp/vdsl-firmware.status": [ "read" ],
+				"/tmp/vdsl-firmware.log": [ "read" ],
 				"/lib/firmware/metanoia": [ "list" ],
 				"/usr/sbin/metanoia-ctl bandplans": [ "exec" ],
 				"/usr/sbin/vdsl-quicksetup *": [ "exec" ],

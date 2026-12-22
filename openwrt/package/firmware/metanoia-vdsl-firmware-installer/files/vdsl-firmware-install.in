@@ -5,16 +5,43 @@
 # Wayback Machine, mirrors) or a local copy, and extract it here, on the
 # router.  Published images don't contain the firmware: it is proprietary.
 #
-#   vdsl-firmware-install [v2|v1|all] [--restart] [--force]
-#   vdsl-firmware-install --file ZIP_OR_firmware_package.b [--restart]
+#   vdsl-firmware-install [--background] [v2|v1|all] [--restart] [--force]
+#   vdsl-firmware-install [--background] --file ZIP_OR_firmware_package.b [--restart]
 #
 # v2 (default) = 2.0b131014, v1 = 1.1b121005.  Whatever the source, the zip and
 # the extracted firmware are checked against known sha256 sums.  --restart
 # restarts the VDSL line afterwards; --force re-installs a present version.
-# Needs ~20 MB free RAM, ~0.5 MB flash per version.
+# --background (first argument) returns at once and runs the job detached,
+# with progress in /tmp/vdsl-firmware.log and "running PID", "ok" or
+# "failed MESSAGE" in /tmp/vdsl-firmware.status (LuCI uses this: its exec
+# calls are killed after ~30 s).  Needs ~20 MB free RAM, ~0.5 MB flash per
+# version.
 
 FW=${VDSL_FW_DIR:-/lib/firmware/metanoia}	# override for tests
 TMP=/tmp/vdsl-fw.$$
+STATUS=/tmp/vdsl-firmware.status
+LOGF=/tmp/vdsl-firmware.log
+
+if [ "$1" = --background ]; then
+	shift
+	if [ -f "$STATUS" ] && read -r st pid < "$STATUS" && [ "$st" = running ] &&
+	   kill -0 "$pid" 2>/dev/null; then
+		echo "vdsl-firmware-install: already running (pid $pid)"
+		exit 0
+	fi
+	: > "$LOGF"
+	echo starting > "$STATUS"
+	# own session, no inherited stdio: rpcd neither waits for nor kills it
+	VDSL_FW_JOB=1 setsid /bin/sh "$0" "$@" </dev/null >/dev/null 2>&1 &
+	echo "vdsl-firmware-install: started in the background (see $LOGF)"
+	exit 0
+fi
+# the detached job (or a run started by hand): note its state for LuCI
+[ -n "$VDSL_FW_JOB" ] && echo "running $$" > "$STATUS"
+# a run killed earlier (no cleanup) leaves its download in RAM
+for d in /tmp/vdsl-fw.*; do
+	[ -d "$d" ] && ! kill -0 "${d##*.}" 2>/dev/null && rm -rf "$d"
+done
 
 V2_SUM=@FW_V2_SHA256@
 V1_SUM=@FW_V1_SHA256@
@@ -25,8 +52,19 @@ V2_SOURCES="@FW_V2_SOURCES@"
 V1_SOURCES="@FW_V1_SOURCES@"
 
 cleanup() { rm -rf "${TMP:?}"; }
-log() { echo "vdsl-firmware-install: $*"; logger -t vdsl-firmware-install "$*"; }
-die() { log "$*"; cleanup; exit 1; }
+log() {
+	echo "vdsl-firmware-install: $*"
+	logger -t vdsl-firmware-install "$*"
+	if [ -n "$VDSL_FW_JOB" ]; then echo "$*" >> "$LOGF"; fi
+	return 0
+}
+die() {
+	log "$*"
+	cleanup
+	[ -n "$VDSL_FW_JOB" ] && echo "failed $*" > "$STATUS"
+	exit 1
+}
+trap 'die "interrupted"' INT TERM HUP
 have() { busybox "$1" --help >/dev/null 2>&1 || [ $? != 127 ]; }
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 
@@ -132,8 +170,8 @@ while [ $# -gt 0 ]; do
 	--restart) RESTART=1 ;;
 	--force) FORCE=1 ;;
 	--file) FILE=$2; shift ;;
-	-h|--help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;;
-	*) echo "usage: vdsl-firmware-install [v2|v1|all] [--restart] [--force] | --file FILE" >&2; exit 2 ;;
+	-h|--help) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;;
+	*) die "usage: vdsl-firmware-install [--background] [v2|v1|all] [--restart] [--force] | --file FILE" ;;
 	esac
 	shift
 done
@@ -163,6 +201,8 @@ fi
 
 if [ -n "$RESTART" ] && [ -x /etc/init.d/vdsl ]; then
 	log "restarting the VDSL line"
-	/etc/init.d/vdsl restart
+	/etc/init.d/vdsl restart >/dev/null 2>&1
 fi
+log "done"
+[ -n "$VDSL_FW_JOB" ] && echo ok > "$STATUS"
 exit 0

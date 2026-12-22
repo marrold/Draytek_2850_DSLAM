@@ -310,3 +310,9 @@ fine (instrumented with a hotplug logger).  Fix: 95-vigor2850-defaults adds
 `device 'br-lan'` to the lan zone, so the rule is rendered from the first
 start (verified: present at 55 s uptime, before any reload).  Workaround on
 an affected unit: `/etc/init.d/firewall restart` (console).
+
+## LuCI firmware download timed out (2026-12-22, on hardware)
+
+Network → VDSL → Download VDSL firmware ran `vdsl-firmware-install` through rpcd's `file exec`, which kills the command after ~30 s. Download and extract take ~60 s, so the browser showed "XHR request timed out" and the installer was killed while extracting (no firmware, and its 4.4 MB download left in /tmp). The command line was never affected.
+
+Fix: `vdsl-firmware-install --background …` starts the job in its own session with no inherited stdio and returns at once. The job writes `/tmp/vdsl-firmware.log` and `/tmp/vdsl-firmware.status` (`running PID`, `ok` or `failed MESSAGE`), which the LuCI page polls. Runs also remove temp dirs left by killed runs. Tested through `ubus call file exec`, as LuCI calls it: the call returns in 0.05 s, and the firmware is installed and the line in showtime ~63 s later.
