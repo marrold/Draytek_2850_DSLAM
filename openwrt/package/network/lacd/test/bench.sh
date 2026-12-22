@@ -3,7 +3,7 @@
 # lacd bench: lacd built for the host, two xl2tpd LNSes on localhost, PPPoE
 # clients (pppd) in network namespaces on a bridge, and FreeRADIUS.  Each
 # check passes or fails on the address a client gets (LNS a hands out
-# 10.88.x, LNS b 10.89.x) or on what lacd logs.  About 12 minutes.
+# 10.88.x, LNS b 10.89.x) or on what lacd logs.  About 6 minutes.
 #
 #   steer      domain steering: CHAP, PAP-only and MS-CHAP-only clients,
 #              default reject / default a

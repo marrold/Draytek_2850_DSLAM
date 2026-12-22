@@ -3,8 +3,8 @@
 `bench.sh` runs lacd, built for the host, against two xl2tpd LNSes on localhost, PPPoE clients (pppd) in network namespaces on a bridge, and FreeRADIUS. It sets all of that up itself and passes or fails on the address each client gets (LNS a hands out 10.88.x, LNS b 10.89.x).
 
 ```
-sudo ./bench.sh                  # all of it, about 12 minutes
-sudo ./bench.sh steer radius     # without the robustness run, about 3 minutes
+sudo ./bench.sh                  # all of it, about 6 minutes
+sudo ./bench.sh steer radius  # without the robustness run
 sudo KEEP=1 ./bench.sh steer     # keep the logs in /tmp/lacd-bench.*
 ```
 
