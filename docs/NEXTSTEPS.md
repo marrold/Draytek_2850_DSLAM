@@ -49,8 +49,9 @@ firmware is Planet v2.0b131014 (trains with a Vigor 130; v1.1 does not).
      its web interface works.
    * **Path A — stock web interface:** log in to DrayOS, System Maintenance
      → Firmware Upgrade, upload the published `.all` (renamed to match
-     `V2850\w*.all`), restart.  Screenshot each page: login, the upgrade
-     page, the file name rule if it bites, "Firmware Upgrade Success".
+     `V2850\w*.all`), restart.  **Done 2026-12-22:** [INSTALL.md](INSTALL.md)
+     with screenshots (login, status, menu, upgrade, progress, the
+     "Congratulation!" page).
    * **Path B — DrayBoot TFTP recovery:** how to get the `DrayBoot #`
      prompt / TFTP mode (key at the countdown, or the reset-button method if
      there is one — check), the PC's address, the `tftp` command for Windows,

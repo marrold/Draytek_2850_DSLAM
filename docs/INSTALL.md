@@ -14,8 +14,8 @@ methods and full recovery), see [FLASHING.md](FLASHING.md).
 
 - A Vigor 2850 running DrayOS. Tested on DrayOS 3.8.8.2.
 - A computer with an Ethernet port, and a network cable.
-- The `V2850_openwrt_<version>.all` file from this project's GitHub Releases
-  page. Check it against `sha256sums.txt` from the same release.
+- The `V2850_openwrt_<version>.all` file from this project's
+  [GitHub Releases page](../../../releases/latest). Check it against `sha256sums.txt` from the same release.
 - After the install: a network with a DHCP server and internet access (your
   normal home or office LAN). OpenWrt gets its address by DHCP, and downloads
   the VDSL firmware from the internet (step 8).
@@ -80,15 +80,19 @@ interrupted!"
 
 ![Firmware upgrade in progress](images/install/draytek_upgrade_progress.png)
 
-**Wait for "Firmware Upgrade Success". This takes about 8 minutes.** The
+**Wait for the "Congratulation!" page. This takes about 8 minutes.** The
 progress bar is only an animation and doesn't show how far the write has got.
 Don't switch the router off, unplug it, or restart it before the success
-message appears. If you do, see [If something goes wrong](#if-something-goes-wrong).
+page appears. If you do, see [If something goes wrong](#if-something-goes-wrong).
 
 ## 6. Restart into OpenWrt
 
-When DrayOS reports success, restart the router (DrayOS offers to, or switch
-it off and on). It boots into OpenWrt in about a minute. The first boot takes
+When the upgrade is complete, DrayOS shows "Congratulation! Firmware file has
+been uploaded successfully."
+
+![Firmware upgrade complete](images/install/draytek_upgrade_complete.png)
+
+Click **Restart**. The router boots into OpenWrt in about a minute. The first boot takes
 a little longer than later ones, because OpenWrt sets up its settings
 storage.
 
@@ -145,7 +149,7 @@ them somewhere safe.
 ## If something goes wrong
 
 **The router doesn't come back after the upgrade.** If the upgrade was
-interrupted, or the router was restarted before "Firmware Upgrade Success",
+interrupted, or the router was restarted before the "Congratulation!" page,
 the firmware fails its checksum. The router's boot loader (DrayBoot) then
 stops in its recovery mode at **192.168.1.1**, waiting for a firmware file.
 Nothing else is damaged. Give your computer a static address such as

@@ -117,10 +117,10 @@ made.
 * **From stock DrayOS** (**tested 2026-12-21**, DrayOS 3.8.8.2): System
   Maintenance → Firmware Upgrade → upload the `.all` **renamed to match
   `V2850\w*.all`** (e.g. `V2850_openwrt.all`; the page's JavaScript rejects
-  other names) → "Firmware Upgrade Success" → restart.  On reboot: Try DrayOS
+  other names) → "Congratulation! Firmware file has been uploaded successfully" → restart.  On reboot: Try DrayOS
   → loader → preinit header fix-up → OpenWrt (defaults: DHCP client on the
   bridged LAN).
-  **Wait for "Firmware Upgrade Success"**: the "Firmware Upgrade is in
+  **Wait for "Congratulation! Firmware file has been uploaded successfully"**: the "Firmware Upgrade is in
   progress… must NOT be interrupted" page stays up for about 8 minutes (DrayOS
   writes ~5 s per 64 KB block and logs `Flash Wt done` on the console after
   *each* block, not once at the end).  Restarting before the last block leaves
@@ -157,6 +157,8 @@ Expected first boot: `Try DrayOS~ / Go~~`, then the loader's banner
 ("OpenWrt kernel loader for MIPS based SoC … Looking for OpenWrt image… found
 at 0xb0060000"), then "- draytek: shrinking loader header checksum …" in
 preinit, then the normal OpenWrt boot.
+
+First boot also logs `mount_root: failed to sync jffs2 overlay` when it moves from the temporary tmpfs overlay to jffs2. It's harmless (2026-12-22): the settings written on first boot were on jffs2 and survived a reboot, and later boots mount jffs2 directly.
 
 ## Old procedure (v1, 2026-12-20)
 
