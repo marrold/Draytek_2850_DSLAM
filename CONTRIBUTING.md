@@ -32,6 +32,7 @@ sh tests/run.sh                        # everything, a few seconds
 python3 tests/test_mkdraytek.py        # the .all packer: DrayOS and DrayBoot's header and checksum rules
 sh tests/test-loader-header.sh         # the first-boot hook that shrinks the loader header
 sh tests/test-firmware-install.sh      # vdsl-firmware-install and extract-fw.py, with fake downloads
+sh tests/test-lacd-config.sh           # lacd's configuration checks (lacd -t)
 sh tests/test-static.sh                # shell, Python and LuCI syntax, shellcheck, host builds of lacd and metanoia-ctl
 ```
 

@@ -13,6 +13,7 @@ failed=
 for t in "python3 -I tests/test_mkdraytek.py" \
          "sh tests/test-loader-header.sh" \
          "sh tests/test-firmware-install.sh" \
+         "sh tests/test-lacd-config.sh" \
          "sh tests/test-static.sh"; do
 	echo "=== $t"
 	$t 2>&1 || failed="$failed

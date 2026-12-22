@@ -168,6 +168,11 @@ config lns 'isp_a'
 Status: `tunnel NAME ADDR:PORT STATE SINCE LTID PTID` per LNS, `session ...
 <lns> <user>`.
 
+`lacd -t -i IFACE -c FILE` checks a configuration and prints the mode it
+would run in (the init script runs it before starting lacd, and logs why it
+won't start).  An unknown `auth` or `radius_mode` value is an error, not a
+fallback to transparent / user mode (2026-12-22).
+
 Bench (`test/bench.sh steer`): xl2tpd LNS a :1701 (10.88/16) and
 LNS b :1702 (10.89/16), pppd PPPoE clients in netns.  alice@a.example →
 10.88.0.10, bob@b.example → 10.89.0.10, carol@c.example rejected (or → a with
