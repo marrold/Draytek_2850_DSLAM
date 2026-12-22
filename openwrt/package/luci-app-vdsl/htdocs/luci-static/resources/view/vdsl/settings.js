@@ -99,10 +99,7 @@ return view.extend({
 		    m, s, o;
 
 		m = new form.Map('vdsl', _('VDSL'),
-			_('Metanoia VDSL2 line, CO or CPE.  Changing a setting here retrains the ' +
-			  'line.  Line state: Status → VDSL.  The VDSL side is switch port 5 ' +
-			  '(Network → Switch): in VLAN 1 it is bridged with the LAN (default); in ' +
-			  'VLAN 10 it is interface "vdsl", for the PPPoE server or the L2TP LAC.'));
+			_('Changing a setting here retrains the line.'));
 
 		s = m.section(form.NamedSection, 'global', 'vdsl');
 
@@ -207,9 +204,8 @@ return view.extend({
 			if (nofw)
 				node.insertBefore(E('div', { 'class': 'alert-message warning' }, [
 					E('h4', {}, [ _('No VDSL DSP firmware installed') ]),
-					E('p', {}, [ _('The Metanoia DSP firmware is proprietary and is not part of this ' +
-					  'image.  It can be downloaded from Planet (the VC-230N firmware, ' +
-					  'Wayback Machine copy as fallback), checked and extracted on this router.') ]),
+					E('p', {}, [ _('The Metanoia DSP firmware isn\'t shipped with this image. ' +
+					  'Instead it\'s downloaded, checked and extracted on this router.') ]),
 					installer
 						? E('button', { 'class': 'btn cbi-button cbi-button-action',
 						                'click': function() { fetchFirmware('v2'); } }, [ _('Download VDSL firmware') ])
