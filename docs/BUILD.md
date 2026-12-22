@@ -92,13 +92,20 @@ sets this up from scratch).
 ## GitHub Actions (`.github/workflows/build.yml`, 2026-12-22)
 
 * **Push a tag `v*`** (e.g. `git tag v1.0.0 && git push origin v1.0.0`): builds
-  the public image and publishes a **GitHub Release** with
-  `V2850_openwrt_<tag>.all` (dots → `_`: DrayOS's upgrade page only takes
-  `V2850\w*.all`), `vigor2850-openwrt-<tag>-sysupgrade.bin`, the manifest
-  and `sha256sums.txt`; release notes say how to get the DSP firmware.
+  the public image and, once the tests pass, makes a **draft GitHub
+  Release** with `V2850_openwrt_<tag>.all` (dots → `_`: DrayOS's upgrade page
+  only takes `V2850\w*.all`), `vigor2850-openwrt-<tag>-sysupgrade.bin`, the
+  manifest and `sha256sums.txt`; release notes say how to get the DSP
+  firmware.  Check the draft (notes, files; try the image on a router), then
+  publish it on GitHub (Releases → Edit → Publish release).
 * **Pull requests** (and manual runs): the same build, uploaded as a workflow
   **artifact** (`vigor2850-openwrt-pr<N>-<sha>`, kept 14 days), never a
   release.  A newer push to the PR cancels the older run.
+* **Tests** (`.github/workflows/test.yml`, 2026-12-22): `tests/run.sh` on every
+  push and pull request, in under a minute, without a router or an OpenWrt
+  tree: the `.all` packer, the first-boot loader header hook, the firmware
+  installer (on a made-up Planet-style zip) and static checks.  A tag's
+  draft release waits for it.
 * Always `PUBLIC=1`; a check step fails the job if any `firmware_package*.b`
   or `metanoia-vdsl-firmware*` ipk appears in the image or `bin/`, or if the
   installer is missing.

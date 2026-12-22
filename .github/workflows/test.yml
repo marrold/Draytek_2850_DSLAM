@@ -1,0 +1,40 @@
+# Tests that need no router and no OpenWrt tree (tests/run.sh, under a
+# minute): the .all packer, the first-boot loader header hook, the DSP
+# firmware installer, and static checks.
+#
+#   push to a branch, pull request -> run
+#   tag v*                         -> run from build.yml, before the release
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install busybox
+        # the firmware installer runs busybox unzip/unlzma/cpio, as on the router
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends busybox
+          busybox | head -1
+          shellcheck --version | sed -n 2p
+          node --version
+
+      - name: Run tests
+        run: sh tests/run.sh
