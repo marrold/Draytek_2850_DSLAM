@@ -16,18 +16,52 @@
 var FW_DIR = '/lib/firmware/metanoia';
 var INSTALLER = '/usr/sbin/vdsl-firmware-install';
 
-/* run the on-router firmware installer (published images have no firmware) */
+var FW_STATUS = '/tmp/vdsl-firmware.status';
+var FW_LOG = '/tmp/vdsl-firmware.log';
+
+/*
+ * Run the on-router firmware installer (published images have no firmware).
+ * It takes a minute or more, longer than rpcd lets an exec call run (it kills
+ * the command after ~30 s), so start it detached with --background and poll
+ * its status and log files.
+ */
 function fetchFirmware(version) {
-	ui.showModal(_('Downloading VDSL firmware'), [
-		E('p', { 'class': 'spinning' }, [ _('Fetching Planet\'s firmware download and extracting the DSP firmware; this takes a minute or two.') ])
-	]);
-	return fs.exec(INSTALLER, [ version, '--restart' ]).then(function(r) {
-		ui.showModal(r.code == 0 ? _('VDSL firmware installed') : _('VDSL firmware: failed'), [
-			E('pre', { 'style': 'white-space:pre-wrap' }, [ ((r.stdout || '') + (r.stderr || '')).trim() ]),
+	var log = E('pre', { 'style': 'white-space:pre-wrap;min-height:6em' }, [ '' ]);
+	var busy = E('p', { 'class': 'spinning' }, [ _('Fetching Planet\'s firmware download and extracting the DSP firmware; this takes a minute or two.') ]);
+	var started = Date.now();
+
+	ui.showModal(_('Downloading VDSL firmware'), [ busy, log ]);
+
+	function finish(ok, text) {
+		ui.showModal(ok ? _('VDSL firmware installed') : _('VDSL firmware: failed'), [
+			E('pre', { 'style': 'white-space:pre-wrap' }, [ text ]),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'btn cbi-button', 'click': function() { location.reload(); } }, [ _('Close') ])
 			])
 		]);
+	}
+
+	function poll() {
+		return Promise.all([
+			L.resolveDefault(fs.read(FW_STATUS), ''),
+			L.resolveDefault(fs.read(FW_LOG), '')
+		]).then(function(r) {
+			var st = (r[0] || '').trim(), text = (r[1] || '').trim();
+			log.textContent = text;
+			if (st == 'ok')
+				return finish(true, text);
+			if (st.indexOf('failed') == 0)
+				return finish(false, text || st);
+			if (Date.now() - started > 10 * 60 * 1000)
+				return finish(false, text + '\n' + _('No result after 10 minutes; see System → System Log.'));
+			window.setTimeout(poll, 2000);
+		});
+	}
+
+	return fs.exec(INSTALLER, [ '--background', version, '--restart' ]).then(function(r) {
+		if (r.code != 0)
+			return finish(false, ((r.stdout || '') + (r.stderr || '')).trim());
+		window.setTimeout(poll, 1000);
 	}).catch(function(e) {
 		ui.hideModal();
 		ui.addNotification(null, E('p', [ _('VDSL firmware: %s').format(e.message) ]));
