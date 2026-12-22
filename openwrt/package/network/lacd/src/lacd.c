@@ -1902,6 +1902,7 @@ static int conf_load(const char *path)
 	}
 	while (fgets(line, sizeof(line), f)) {
 		char *k, *a, *b, *c, *rest;
+		const char *why = NULL;
 
 		ln++;
 		line[strcspn(line, "\r\n")] = 0;
@@ -1924,8 +1925,18 @@ static int conf_load(const char *path)
 		} else if (!strcmp(k, "max_sessions") && b) {
 			g_max = atoi(b);
 		} else if (!strcmp(k, "auth") && b) {
-			g_auth = !strcmp(b, "pap") ? AUTH_PAP :
-				 !strncmp(b, "chap", 4) ? AUTH_CHAP : AUTH_NONE;
+			if (!strcmp(b, "auto"))
+				g_auth = -1;
+			else if (!strcmp(b, "transparent"))
+				g_auth = AUTH_NONE;
+			else if (!strcmp(b, "chap") || !strcmp(b, "chap-only"))
+				g_auth = AUTH_CHAP;
+			else if (!strcmp(b, "pap"))
+				g_auth = AUTH_PAP;
+			else {
+				why = "auth is auto, chap, chap-only, pap or transparent";
+				goto bad;
+			}
 			g_chap_only = !strcmp(b, "chap-only");
 		} else if (!strcmp(k, "lns") && b && c) {
 			char *p = strtok(NULL, " \t");
@@ -1958,7 +1969,14 @@ static int conf_load(const char *path)
 		} else if (!strcmp(k, "radius_secret") && b) {
 			snprintf(g_rad_secret, sizeof(g_rad_secret), "%s", a);
 		} else if (!strcmp(k, "radius_mode") && b) {
-			g_rad_mode = !strcmp(b, "domain") ? RAD_DOMAIN : RAD_USER;
+			if (!strcmp(b, "user"))
+				g_rad_mode = RAD_USER;
+			else if (!strcmp(b, "domain"))
+				g_rad_mode = RAD_DOMAIN;
+			else {
+				why = "radius_mode is user or domain";
+				goto bad;
+			}
 		} else if (!strcmp(k, "radius_password") && b) {
 			snprintf(g_rad_pw, sizeof(g_rad_pw), "%s", a);
 		} else if (!strcmp(k, "radius_nas_id") && b) {
@@ -1974,7 +1992,7 @@ static int conf_load(const char *path)
 		free(a);
 		continue;
 bad:
-		fprintf(stderr, "lacd: %s:%d: bad line\n", path, ln);
+		fprintf(stderr, "lacd: %s:%d: %s\n", path, ln, why ? why : "bad line");
 		free(a);
 		fclose(f);
 		return -1;
@@ -2014,9 +2032,10 @@ static int open_disc(void)
 int main(int argc, char **argv)
 {
 	const char *lns = NULL, *secret = NULL, *conf = NULL;
-	int c, i, port = 1701, ntun = 0, def_set = 0;
+	int c, i, port = 1701, ntun = 0, def_set = 0, check = 0;
+	char mode[160];
 
-	while ((c = getopt(argc, argv, "i:l:p:s:S:H:a:n:c:fd")) != -1) {
+	while ((c = getopt(argc, argv, "i:l:p:s:S:H:a:n:c:fdt")) != -1) {
 		switch (c) {
 		case 'i': g_ifname = optarg; break;
 		case 'l': lns = optarg; break;
@@ -2034,6 +2053,7 @@ int main(int argc, char **argv)
 		case 'c': conf = optarg; break;
 		case 'f': g_fg = 1; break;
 		case 'd': g_debug = 1; break;
+		case 't': check = 1; break;
 		default: goto usage;
 		}
 	}
@@ -2055,7 +2075,8 @@ int main(int argc, char **argv)
 	if (!g_ifname || (!ntun && !g_rad_on) || g_max < 1 || g_max > 4096) {
 usage:
 		fprintf(stderr, "usage: lacd -i IFACE (-c CONFFILE | -l LNS_IP [-p port] "
-			"[-s secret | -S secretfile]) [-H hostname] [-a ac-name] [-n max] [-f] [-d]\n");
+			"[-s secret | -S secretfile]) [-H hostname] [-a ac-name] [-n max] [-f] [-d] [-t]\n"
+			"  -t: check the configuration, print the mode and exit\n");
 		return 2;
 	}
 	if (!def_set && !g_default && ntun == 1 && !g_nrule)
@@ -2076,15 +2097,24 @@ usage:
 		fprintf(stderr, "lacd: RADIUS steering needs local authentication (auth != transparent)\n");
 		return 2;
 	}
+	if (g_rad_on && !*g_rad_secret) {
+		fprintf(stderr, "lacd: radius_server without radius_secret\n");
+		return 2;
+	}
+	snprintf(mode, sizeof(mode), "%d LNS, %d domain rule(s), default %s%s, %s",
+		 ntun, g_nrule, g_default ? g_default->name : "reject",
+		 g_rad_on ? (g_rad_mode == RAD_DOMAIN ? ", RADIUS (domain lookup)" : ", RADIUS (per user)") : "",
+		 g_steer ? (g_auth == AUTH_PAP ? "steering (PAP)" :
+			    g_chap_only ? "steering (CHAP only)" : "steering (CHAP)") : "transparent");
+	if (check) {
+		printf("lacd: configuration OK: %s\n", mode);
+		return 0;
+	}
 	if (g_rad_on) {
 		g_radfd = socket(AF_INET, SOCK_DGRAM, 0);
 		if (g_radfd < 0 || connect(g_radfd, (struct sockaddr *)&g_rad, sizeof(g_rad)) < 0) {
 			fprintf(stderr, "lacd: radius socket: %s\n", strerror(errno));
 			return 1;
-		}
-		if (!*g_rad_secret) {
-			fprintf(stderr, "lacd: radius_server without radius_secret\n");
-			return 2;
 		}
 	}
 
@@ -2103,11 +2133,7 @@ usage:
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
 	signal(SIGPIPE, SIG_IGN);
-	logm(LOG_INFO, "lacd on %s, %d LNS, %d domain rule(s), default %s%s, %s, max %d sessions",
-	     g_ifname, ntun, g_nrule, g_default ? g_default->name : "reject",
-	     g_rad_on ? (g_rad_mode == RAD_DOMAIN ? ", RADIUS (domain lookup)" : ", RADIUS (per user)") : "",
-	     g_steer ? (g_auth == AUTH_PAP ? "steering (PAP)" : "steering (CHAP)") : "transparent",
-	     g_max);
+	logm(LOG_INFO, "lacd on %s, %s, max %d sessions", g_ifname, mode, g_max);
 
 	while (!g_stop) {
 		struct pollfd p[2 + MAXT + 4096];

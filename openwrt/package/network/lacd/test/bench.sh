@@ -207,12 +207,11 @@ dump_logs() {
 # --- steer: domain steering -------------------------------------------------
 
 steer_case() {	# label auth default [client pppd options]
-	# auth: as in /etc/config/lacd; 'auto' is no auth line, as the init script writes it
 	local label=$1 auth=$2 def=$3; shift 3
 	cat > "$D/lacd.conf" <<EOF
 interface brlac
 hostname steer-lac
-$([ "$auth" = auto ] || echo "auth $auth")
+auth $auth
 lns a 127.0.0.1 1701
 secret a $SECRET
 lns b 127.0.0.1 1702
