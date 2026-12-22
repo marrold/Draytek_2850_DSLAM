@@ -17,6 +17,12 @@ on:
   push:
     tags: ['v*']
   pull_request:
+    # docs-only pull requests don't need a ~15 min image build
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'photos/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
