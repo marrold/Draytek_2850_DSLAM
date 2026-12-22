@@ -1,4 +1,4 @@
-# The lacd bench (openwrt/package/network/lacd/test/bench.sh, about 12
+# The lacd bench (openwrt/package/network/lacd/test/bench.sh, about 6
 # minutes): lacd built for the runner, two xl2tpd LNSes, PPPoE clients in
 # network namespaces and FreeRADIUS; domain and RADIUS steering, and the
 # robustness run (loss, LNS restart, LNS hang).  No router needed.
