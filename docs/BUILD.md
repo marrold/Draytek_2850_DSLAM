@@ -15,7 +15,7 @@ package/firmware/metanoia-vdsl-firmware/  downloads Planet zip, extract-fw.py ->
 package/metanoia-vdsl-config/        /etc/config/vdsl (line only), init.d vdsl,
                                      uci-defaults 95-vigor2850-defaults, 97-vdsl-split-migrate
 package/network/pppoe-server-aaa/    pppoe-server wrapper: /etc/config/pppoe, local/RADIUS auth
-package/network/lacd/                PPPoE -> L2TP LAC (src/, test/lacrobust.sh), /etc/config/lacd
+package/network/lacd/                PPPoE -> L2TP LAC (src/, test/bench.sh), /etc/config/lacd
 package/luci-app-vdsl/               LuCI: Network -> VDSL (status + settings)
 package/luci-app-pppoe-server/       LuCI for the PPPoE server
 package/luci-app-lacd/               LuCI for lacd
