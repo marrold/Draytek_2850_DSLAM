@@ -1,0 +1,64 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Poll the Metanoia line state and log changes; write /tmp/vdsl.status.
+# Observed on hardware (not from documentation):
+#   2.1.5 bits 8..15 = state: 0 idle, 1 handshake, 2 training, 3 showtime
+#   0.3.2.1 / 0.3.2.3 = actual rate kbit/s (us/ds)
+#   0.2.4.<band> = SNR margin, 0.1 dB, per band.  Tested (CO, upstream capped
+#   to 20 Mbit/s raised only these): upstream = 1-5 and 10, downstream = 6-9
+#   and 11.  0x7FFFFE = not available; 0 = band not in use (seen on 9).
+#   Status line: "margin <up>/<down> (0.1 dB)" = lowest band each way.
+CTL=/usr/sbin/metanoia-ctl
+INT=${VDSL_POLL:-10}
+NA=8388606
+last=
+pend=0
+
+while true; do
+	vals=$($CTL get 2.1.5 0.3.2.1 0.3.2.3 0.2.4.1 0.2.4.2 0.2.4.3 0.2.4.4 \
+		0.2.4.5 0.2.4.6 0.2.4.7 0.2.4.8 0.2.4.9 0.2.4.10 0.2.4.11 2>/dev/null)
+	st=$(echo "$vals" | awk '$1=="2.1.5"{print $2}')
+	case $( [ -n "$st" ] && echo $(( (0x$st >> 8) & 0xff )) ) in
+		3) state=showtime ;;
+		2) state=training ;;
+		1) state=handshake ;;
+		0) state=idle ;;
+		"") state=unknown ;;
+		*) state="state-$(( (0x$st >> 8) & 0xff ))" ;;
+	esac
+	if [ "$state" = showtime ]; then
+		us=0 ds=0 mu=- md=-
+		while read -r oid hex; do
+			[ -n "$hex" ] || continue
+			v=$((0x$hex))
+			case "$oid" in
+			0.3.2.1) us=$v ;;
+			0.3.2.3) ds=$v ;;
+			0.2.4.*)
+				[ $v -gt 0 ] && [ $v -lt $NA ] || continue
+				case "${oid#0.2.4.}" in
+				1|2|3|4|5|10) { [ "$mu" = - ] || [ $v -lt $mu ]; } && mu=$v ;;
+				*)            { [ "$md" = - ] || [ $v -lt $md ]; } && md=$v ;;
+				esac
+				;;
+			esac
+		done <<EOT
+$vals
+EOT
+		if [ "$mu" = - ] && [ "$md" = - ]; then
+			pend=$((pend + 1))
+			[ $pend -le 3 ] && state=showtime-pending
+			line="showtime rate $us/$ds kbit/s"
+		else
+			pend=0
+			line="showtime rate $us/$ds kbit/s margin $mu/$md (0.1 dB)"
+		fi
+	else
+		pend=0
+		line="$state (2.1.5=$st)"
+	fi
+	printf '%s %s\n' "$(date +%s)" "$line" > /tmp/vdsl.status
+	[ "$state" != "$last" ] && logger -t vdsl "$line"
+	last=$state
+	sleep "$INT"
+done

@@ -1,0 +1,20 @@
+{
+	"luci-app-vdsl": {
+		"description": "Grant access to the VDSL line settings, status and quick setup",
+		"read": {
+			"file": {
+				"/tmp/vdsl.status": [ "read" ],
+				"/tmp/vdsl.package": [ "read" ],
+				"/lib/firmware/metanoia": [ "list" ],
+				"/usr/sbin/metanoia-ctl bandplans": [ "exec" ],
+				"/usr/sbin/vdsl-quicksetup *": [ "exec" ],
+				"/usr/sbin/vdsl-firmware-install": [ "read" ],
+				"/usr/sbin/vdsl-firmware-install *": [ "exec" ]
+			},
+			"uci": [ "vdsl", "network", "pppoe", "lacd", "firewall" ]
+		},
+		"write": {
+			"uci": [ "vdsl", "network", "pppoe", "lacd", "firewall" ]
+		}
+	}
+}

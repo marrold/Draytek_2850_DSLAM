@@ -1,0 +1,14 @@
+{
+	"admin/network/pppoe-server": {
+		"title": "PPPoE Server",
+		"order": 16,
+		"action": {
+			"type": "view",
+			"path": "pppoe-server/server"
+		},
+		"depends": {
+			"acl": [ "luci-app-pppoe-server" ],
+			"uci": { "pppoe": true }
+		}
+	}
+}

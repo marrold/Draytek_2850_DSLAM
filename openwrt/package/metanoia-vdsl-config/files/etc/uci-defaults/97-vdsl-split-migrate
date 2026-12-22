@@ -1,0 +1,76 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# /etc/config/vdsl used to hold the VDSL-side role, switch/bridge settings,
+# PPPoE server, LAC, users, a management VLAN and telnet; vdsl-setup turned
+# them into network/firewall/dhcp/pppoe config.  Now vdsl is the line only
+# and the rest is native config.  Network/firewall/dhcp sections an older
+# vdsl-setup created stay as they are (ordinary config now); here we move:
+#   vdsl.pppoe + vdsl user sections  -> /etc/config/pppoe (section 'vdsl')
+#   vdsl.lac                         -> /etc/config/lacd
+#   role pppoe / lac                 -> enabled flags
+#   vdsl.global.telnet / mgmt.telnet -> dropped (no telnet in the image)
+# and delete the old options.  Runs once (no 'role' / 'lac' left after).
+
+v() { uci -q get vdsl."$1"; }
+[ -n "$(v global.role)$(uci -q get vdsl.lac)$(uci -q get vdsl.pppoe)$(uci -q get vdsl.mgmt)" ] || exit 0
+role=$(v global.role)
+
+# ---- PPPoE server ----
+touch /etc/config/pppoe /etc/config/lacd
+uci -q get pppoe.vdsl >/dev/null || {
+	uci -q set pppoe.vdsl=pppoe_server
+	uci -q set pppoe.vdsl.interface='vdsl'
+	uci -q set pppoe.vdsl.optionsfile='/etc/ppp/pppoe-server-options'
+}
+uci -q set pppoe.vdsl.enabled="$([ "$role" = pppoe ] && echo 1 || echo 0)"
+for o in ac_name localip firstremoteip maxsessions dns auth radius_server radius_secret radius_acct; do
+	val=$(v pppoe.$o); [ -n "$val" ] && uci -q set pppoe.vdsl.$o="$val"
+done
+while uci -q get vdsl.@user[0] >/dev/null; do
+	n=$(uci -q add pppoe user)
+	for o in username password ipaddr enabled; do
+		val=$(uci -q get vdsl.@user[0].$o); [ -n "$val" ] && uci -q set pppoe.$n.$o="$val"
+	done
+	uci -q delete vdsl.@user[0]
+done
+
+# ---- LAC ----
+uci -q get lacd.main >/dev/null || uci -q set lacd.main=lacd
+uci -q set lacd.main.enabled="$([ "$role" = lac ] && echo 1 || echo 0)"
+uci -q set lacd.main.interface='vdsl'
+for o in hostname ac_name max_sessions; do
+	val=$(v lac.$o); [ -n "$val" ] && uci -q set lacd.main.$o="$val"
+done
+uci -q get lacd.default >/dev/null || uci -q set lacd.default=lns
+for o in lns:address port:port secret:secret; do
+	val=$(v lac.${o%%:*}); [ -n "$val" ] && uci -q set lacd.default.${o#*:}="$val"
+done
+
+# ---- telnet: gone from the image (SSH and LuCI only) ----
+rm -f /etc/rc.d/S??telnet /etc/rc.d/K??telnet
+
+# ---- services: their own 'enabled' options decide now (vdsl-setup used to
+# disable the init scripts of whichever role wasn't selected)
+/etc/init.d/pppoe-server enable 2>/dev/null
+/etc/init.d/lacd enable 2>/dev/null
+/etc/init.d/pppoe-server-aaa enable 2>/dev/null
+
+# ---- firewall: PPPoE sessions (ppp+) in zone vdsl, as on a fresh install
+# (vdsl-setup only added them in role pppoe)
+if uci -q get firewall.vdsl_zone >/dev/null; then
+	uci -q get firewall.vdsl_zone.device | grep -qw 'ppp+' ||
+		{ uci -q add_list firewall.vdsl_zone.device='ppp+'; uci commit firewall; }
+fi
+
+# ---- drop what moved ----
+for o in role bridge_vid bridge_ports vdsl_tagged ipaddr dhcp nat upstream telnet; do
+	uci -q delete vdsl.global.$o
+done
+uci -q delete vdsl.pppoe
+uci -q delete vdsl.lac
+uci -q delete vdsl.mgmt
+uci commit vdsl
+uci commit pppoe
+uci commit lacd
+logger -t vdsl "config split: role '$role' -> pppoe/lacd; network/firewall left as they were"
+exit 0

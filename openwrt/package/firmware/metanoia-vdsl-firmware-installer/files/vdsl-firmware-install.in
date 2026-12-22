@@ -1,0 +1,168 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# vdsl-firmware-install: fetch the Metanoia DSP firmware for the Vigor 2850's
+# VDSL chip from a Planet VC-230N / VC-230 firmware download (Planet, the
+# Wayback Machine, mirrors) or a local copy, and extract it here, on the
+# router.  Published images don't contain the firmware: it is proprietary.
+#
+#   vdsl-firmware-install [v2|v1|all] [--restart] [--force]
+#   vdsl-firmware-install --file ZIP_OR_firmware_package.b [--restart]
+#
+# v2 (default) = 2.0b131014, v1 = 1.1b121005.  Whatever the source, the zip and
+# the extracted firmware are checked against known sha256 sums.  --restart
+# restarts the VDSL line afterwards; --force re-installs a present version.
+# Needs ~20 MB free RAM, ~0.5 MB flash per version.
+
+FW=${VDSL_FW_DIR:-/lib/firmware/metanoia}	# override for tests
+TMP=/tmp/vdsl-fw.$$
+
+V2_SUM=@FW_V2_SHA256@
+V1_SUM=@FW_V1_SHA256@
+V2_OUT=firmware_package_v@FW_V2_VERSION@.b
+V1_OUT=firmware_package_v@FW_V1_VERSION@.b
+# URL|zip sha256|.bin inside|initramfs offset in the decompressed kernel
+V2_SOURCES="@FW_V2_SOURCES@"
+V1_SOURCES="@FW_V1_SOURCES@"
+
+cleanup() { rm -rf "${TMP:?}"; }
+log() { echo "vdsl-firmware-install: $*"; logger -t vdsl-firmware-install "$*"; }
+die() { log "$*"; cleanup; exit 1; }
+have() { busybox "$1" --help >/dev/null 2>&1 || [ $? != 127 ]; }
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+
+# extract ZIP BIN OFFSET -> path of the extracted firmware_package.b on stdout
+extract() {
+	rm -rf "${TMP:?}/x"
+	mkdir -p "$TMP/x"
+	# zip -> uImage (64-byte header, LZMA kernel) -> LZMA initramfs (newc
+	# cpio) at OFFSET bytes into the kernel -> mtd/bin/firmware_package.b
+	( cd "$TMP/x" &&
+	  busybox unzip -p "$1" "$2" | tail -c +65 | busybox unlzma |
+	  tail -c +$(($3 + 1)) | busybox unlzma 2>/dev/null |
+	  busybox cpio -i -d '*firmware_package.b' >/dev/null 2>&1 )
+	find "$TMP/x" -name firmware_package.b -type f | head -1
+}
+
+# put a checked firmware file in place: SRC OUT
+place() {
+	mkdir -p "$FW"
+	cp "$1" "$FW/$2.tmp" && mv "$FW/$2.tmp" "$FW/$2" || die "cannot write $FW/$2"
+	log "installed $FW/$2"
+}
+
+# one source entry -> url zsum bin off
+split_src() {
+	local s=$1
+	url=${s%%|*}; s=${s#*|}
+	zsum=${s%%|*}; s=${s#*|}
+	bin=${s%%|*}
+	off=${s#*|}
+}
+
+install_one() {
+	local v=$1 sources fsum out src f
+	case "$v" in
+	v2) sources=$V2_SOURCES; fsum=$V2_SUM; out=$V2_OUT ;;
+	v1) sources=$V1_SOURCES; fsum=$V1_SUM; out=$V1_OUT ;;
+	*) die "unknown version '$v' (v2 or v1)" ;;
+	esac
+	if [ -z "$FORCE" ] && [ -f "$FW/$out" ] && [ "$(sum "$FW/$out")" = "$fsum" ]; then
+		log "$v already installed ($FW/$out)"
+		return 0
+	fi
+	mkdir -p "$TMP" || die "cannot create $TMP"
+	for src in $sources; do
+		split_src "$src"
+		log "downloading $url"
+		rm -f "$TMP/fw.zip"
+		if ! uclient-fetch -q -T 60 -O "$TMP/fw.zip" "$url" 2>/dev/null; then
+			log "download failed, trying the next source"
+			continue
+		fi
+		if [ "$(sum "$TMP/fw.zip")" != "$zsum" ]; then
+			log "unexpected file (checksum), trying the next source"
+			continue
+		fi
+		log "extracting (about 30 s)"
+		f=$(extract "$TMP/fw.zip" "$bin" "$off")
+		rm -f "$TMP/fw.zip"
+		if [ -n "$f" ] && [ "$(sum "$f")" = "$fsum" ]; then
+			place "$f" "$out"
+			return 0
+		fi
+		log "the firmware in that file didn't check out, trying the next source"
+	done
+	die "could not get the $v firmware from any source (try --file with a copy you have)"
+}
+
+# --file: an extracted firmware_package.b, or a known zip (found by its sha256)
+install_file() {
+	local in=$1 h v sources fsum out src f
+	[ -f "$in" ] || die "$in: no such file"
+	h=$(sum "$in")
+	case "$h" in
+	"$V2_SUM") place "$in" "$V2_OUT"; return 0 ;;
+	"$V1_SUM") place "$in" "$V1_OUT"; return 0 ;;
+	esac
+	for v in v2 v1; do
+		if [ "$v" = v2 ]; then
+			sources=$V2_SOURCES; fsum=$V2_SUM; out=$V2_OUT
+		else
+			sources=$V1_SOURCES; fsum=$V1_SUM; out=$V1_OUT
+		fi
+		for src in $sources; do
+			split_src "$src"
+			[ "$h" = "$zsum" ] || continue
+			log "$in is $(basename "$url") ($v); extracting (about 30 s)"
+			mkdir -p "$TMP"
+			f=$(extract "$in" "$bin" "$off")
+			[ -n "$f" ] && [ "$(sum "$f")" = "$fsum" ] || die "the firmware in $in didn't check out"
+			place "$f" "$out"
+			return 0
+		done
+	done
+	die "$in is neither a known firmware zip nor a known firmware_package.b (sha256 $h)"
+}
+
+VERS= RESTART= FORCE= FILE=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	v1|v2) VERS="$VERS $1" ;;
+	all) VERS="v2 v1" ;;
+	--restart) RESTART=1 ;;
+	--force) FORCE=1 ;;
+	--file) FILE=$2; shift ;;
+	-h|--help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;;
+	*) echo "usage: vdsl-firmware-install [v2|v1|all] [--restart] [--force] | --file FILE" >&2; exit 2 ;;
+	esac
+	shift
+done
+
+for t in unzip unlzma cpio; do
+	have $t || die "busybox lacks '$t' (this image wasn't built for the installer)"
+done
+
+if [ -n "$FILE" ]; then
+	install_file "$FILE"
+else
+	command -v uclient-fetch >/dev/null || die "uclient-fetch missing"
+	[ -n "$VERS" ] || VERS=v2
+	for v in $VERS; do
+		install_one "$v"
+	done
+fi
+cleanup
+
+# default link: v2 if present, else whatever is installed
+if [ -f "$FW/$V2_OUT" ]; then
+	ln -sf "$V2_OUT" "$FW/firmware_package.b"
+elif [ ! -e "$FW/firmware_package.b" ]; then
+	l=$(ls "$FW"/firmware_package_v*.b 2>/dev/null | tail -1)
+	[ -n "$l" ] && ln -sf "$(basename "$l")" "$FW/firmware_package.b"
+fi
+
+if [ -n "$RESTART" ] && [ -x /etc/init.d/vdsl ]; then
+	log "restarting the VDSL line"
+	/etc/init.d/vdsl restart
+fi
+exit 0

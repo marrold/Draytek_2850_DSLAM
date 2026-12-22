@@ -1,0 +1,57 @@
+From: vigor2850
+Subject: net: phy: ar8316: support a 100M MII/RMII CPU port + VDSL MAC5 (Vigor 2850)
+
+DrayTek Vigor 2850: Danube ETOP (100M, ETOP_CFG 0x14a = rmii setting) to
+AR8316 port 0; the Metanoia VDSL chip on port 5 via MAC5 external MII.
+Keep the bootloader POSTRIP plus bits 2|14 (MAC5 -> ext. MII), run the CPU
+port at 100M, force port 5 to 100M FD with flow control.
+---
+--- a/drivers/net/phy/ar8216.c	2026-12-20 20:53:46.360840219 +0000
++++ b/drivers/net/phy/ar8216.c	2026-12-20 20:53:46.380840050 +0000
+@@ -770,8 +770,26 @@
+ static void
+ ar8216_init_port(struct ar8xxx_priv *priv, int port)
+ {
+-	__ar8216_init_port(priv, port, ar8xxx_has_gige(priv),
+-			   chip_is_ar8316(priv));
++	bool cpu_ge = ar8xxx_has_gige(priv);
++	bool mii100 = priv->phy &&
++		      (priv->phy->interface == PHY_INTERFACE_MODE_MII ||
++		       priv->phy->interface == PHY_INTERFACE_MODE_RMII);
++
++	/* a gigabit switch behind a 100M MII/RMII CPU link (Vigor 2850) */
++	if (mii100)
++		cpu_ge = false;
++
++	__ar8216_init_port(priv, port, cpu_ge, chip_is_ar8316(priv));
++
++	/* Vigor 2850: port 5 is MAC-to-MAC MII to the VDSL chip, no PHY to
++	 * autonegotiate with: force 100M full duplex + flow control (DrayOS
++	 * "vdsl_fc_on" writes 0x7d to reg 0x600). */
++	if (mii100 && chip_is_ar8316(priv) && port == 5)
++		ar8xxx_write(priv, AR8216_REG_PORT_STATUS(5),
++			     AR8216_PORT_SPEED_100M |
++			     AR8216_PORT_STATUS_TXMAC | AR8216_PORT_STATUS_RXMAC |
++			     AR8216_PORT_STATUS_TXFLOW | AR8216_PORT_STATUS_RXFLOW |
++			     AR8216_PORT_STATUS_DUPLEX);
+ }
+ 
+ static void
+@@ -1115,6 +1133,17 @@
+ 	} else if (priv->phy->interface == PHY_INTERFACE_MODE_GMII) {
+ 		/* value taken from AVM Fritz!Box 7390 sources */
+ 		newval = 0x010e5b71;
++	} else if (priv->phy->interface == PHY_INTERFACE_MODE_MII ||
++		   priv->phy->interface == PHY_INTERFACE_MODE_RMII) {
++		/*
++		 * 100M CPU link, DrayTek Vigor 2850 (Danube ETOP -> port 0): keep the
++		 * bootloader strap (0x01061b71) and set bits 2 and 14, which route
++		 * MAC5 to the external MII where the Metanoia VDSL chip sits, as
++		 * DrayOS does (0x01065b75, DrayOS 3.8.8.2 @0x802c18c8).
++		 */
++		newval = val | 0x00004004;
++		pr_info("ar8316: 100M CPU port, POSTRIP 0x%08x -> 0x%08x (MAC5 = ext. MII)\n",
++			val, newval);
+ 	} else {
+ 		/* no known value for phy interface */
+ 		pr_err("ar8316: unsupported mii mode: %d.\n",

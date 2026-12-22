@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# DrayTek Vigor 2850: after installing from a DrayTek ".all" file the header
+# in the "loader" partition (flash 0x50000) has a checksum that covers the
+# whole OpenWrt image, which the overlay and every sysupgrade would break.
+# The image builder stashed a header covering only the 64 KB loader block at
+# offset 0xe8 ('OWRT' + 2 words); copy it over words 0/1 once.  Runs before
+# mount_root so the window in which DrayBoot would reject the image is short.
+
+draytek_loader_header() {
+	local mtd cur stash
+
+	grep -q 'draytek,vigor2850' /proc/device-tree/compatible 2>/dev/null || return 0
+	. /lib/functions.sh
+	mtd=$(find_mtd_part loader) || return 0
+	[ -n "$mtd" ] || return 0
+
+	[ "$(dd if="$mtd" bs=1 skip=232 count=4 2>/dev/null)" = OWRT ] || return 0
+	cur=$(dd if="$mtd" bs=8 count=1 2>/dev/null | hexdump -v -e '8/1 "%02x"')
+	stash=$(dd if="$mtd" bs=1 skip=236 count=8 2>/dev/null | hexdump -v -e '8/1 "%02x"')
+	[ -n "$stash" ] && [ "$cur" != "$stash" ] || return 0
+
+	echo "- draytek: shrinking loader header checksum to the loader block -"
+	dd if="$mtd" of=/tmp/loader.blk bs=65536 count=1 2>/dev/null &&
+	dd if="$mtd" bs=1 skip=236 count=8 2>/dev/null |
+		dd of=/tmp/loader.blk bs=1 seek=0 count=8 conv=notrunc 2>/dev/null &&
+	mtd -q write /tmp/loader.blk loader
+	rm -f /tmp/loader.blk
+}
+
+boot_hook_add preinit_main draytek_loader_header

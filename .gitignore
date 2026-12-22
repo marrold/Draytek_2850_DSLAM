@@ -1,0 +1,6 @@
+# Not for publishing: research/ holds proprietary firmware and flash dumps,
+# built images (they contain the proprietary DSP firmware), decompiled code,
+# logs and lab notes.
+/research/
+__pycache__/
+*.pyc

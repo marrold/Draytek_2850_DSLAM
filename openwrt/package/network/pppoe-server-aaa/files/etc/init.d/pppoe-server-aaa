@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0
+# Regenerate pppd / RADIUS / chap-secrets files from /etc/config/pppoe before
+# pppoe-server (START 50) starts, and on every pppoe config change (then
+# restart pppoe-server if its options changed).
+START=45
+USE_PROCD=1
+
+start_service() {
+	/usr/sbin/pppoe-server-aaa
+	return 0
+}
+
+reload_service() {
+	/usr/sbin/pppoe-server-aaa
+	[ $? = 10 ] && /etc/init.d/pppoe-server restart
+	return 0
+}
+
+service_triggers() {
+	procd_add_reload_trigger "pppoe"
+}

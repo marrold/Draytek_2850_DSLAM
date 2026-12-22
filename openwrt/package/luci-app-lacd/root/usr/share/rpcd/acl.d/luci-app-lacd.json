@@ -1,0 +1,14 @@
+{
+	"luci-app-lacd": {
+		"description": "Grant access to the L2TP access concentrator",
+		"read": {
+			"file": {
+				"/var/run/lacd.status": [ "read" ]
+			},
+			"uci": [ "lacd", "pppoe" ]
+		},
+		"write": {
+			"uci": [ "lacd" ]
+		}
+	}
+}

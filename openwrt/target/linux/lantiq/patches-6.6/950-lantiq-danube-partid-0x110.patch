@@ -1,0 +1,29 @@
+From: vigor2850
+Subject: MIPS: lantiq: xway: recognise Danube part id 0x110
+
+The DrayTek Vigor 2850 Danube reports MPS CHIPID 0x50110083 (part 0x110),
+which is not in the list and falls into unreachable().  DrayOS treats it
+as Danube; do the same.
+---
+diff -ru a/arch/mips/include/asm/mach-lantiq/xway/lantiq_soc.h b/arch/mips/include/asm/mach-lantiq/xway/lantiq_soc.h
+--- a/arch/mips/include/asm/mach-lantiq/xway/lantiq_soc.h	2026-12-20 17:49:20.385327280 +0000
++++ b/arch/mips/include/asm/mach-lantiq/xway/lantiq_soc.h	2026-12-20 17:49:20.389327247 +0000
+@@ -14,6 +14,7 @@
+ /* Chip IDs */
+ #define SOC_ID_DANUBE1		0x129
+ #define SOC_ID_DANUBE2		0x12B
++#define SOC_ID_DANUBE3		0x110 /* DrayTek Vigor 2850, MPS CHIPID 0x50110083 */
+ #define SOC_ID_TWINPASS		0x12D
+ #define SOC_ID_AMAZON_SE_1	0x152 /* 50601 */
+ #define SOC_ID_AMAZON_SE_2	0x153 /* 50600 */
+diff -ru a/arch/mips/lantiq/xway/prom.c b/arch/mips/lantiq/xway/prom.c
+--- a/arch/mips/lantiq/xway/prom.c	2026-12-20 17:49:20.381327314 +0000
++++ b/arch/mips/lantiq/xway/prom.c	2026-12-20 17:49:20.393327214 +0000
+@@ -46,6 +46,7 @@
+ 	switch (i->partnum) {
+ 	case SOC_ID_DANUBE1:
+ 	case SOC_ID_DANUBE2:
++	case SOC_ID_DANUBE3:
+ 		i->name = SOC_DANUBE;
+ 		i->type = SOC_TYPE_DANUBE;
+ 		i->compatible = COMP_DANUBE;

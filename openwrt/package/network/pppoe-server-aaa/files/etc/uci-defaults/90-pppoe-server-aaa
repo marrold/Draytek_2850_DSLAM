@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# A disabled PPPoE server on interface 'vdsl' with local authentication, so
+# LuCI / uci have something to edit.  Leaves an existing section alone.
+touch /etc/config/pppoe
+uci -q get pppoe.vdsl >/dev/null && exit 0
+uci -q batch <<UCI
+set pppoe.vdsl=pppoe_server
+set pppoe.vdsl.enabled='0'
+set pppoe.vdsl.interface='vdsl'
+set pppoe.vdsl.ac_name='vigor2850'
+set pppoe.vdsl.localip='10.66.0.1'
+set pppoe.vdsl.firstremoteip='10.66.0.2'
+set pppoe.vdsl.maxsessions='64'
+set pppoe.vdsl.optionsfile='/etc/ppp/pppoe-server-options'
+set pppoe.vdsl.auth='local'
+set pppoe.vdsl.radius_acct='1'
+UCI
+uci commit pppoe
+exit 0

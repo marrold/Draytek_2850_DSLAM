@@ -1,0 +1,192 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# vdsl-quicksetup: one-shot presets for what the VDSL side (switch port 5)
+# connects to.  It only writes when asked; afterwards everything is ordinary
+# native config (Network -> Switch / Interfaces / Firewall, PPPoE server, LAC)
+# and nothing reapplies it.
+#
+#   vdsl-quicksetup status
+#   vdsl-quicksetup [--print|--dry-run] bridge
+#   vdsl-quicksetup [--print|--dry-run] pppoe [--nat]
+#   vdsl-quicksetup [--print|--dry-run] lac [LNS [SECRET]]
+#
+# --print / --dry-run: print the uci operations (uci batch syntax) and change
+# nothing; LuCI's Quick setup page applies the same list with rollback.
+# The line itself (/etc/config/vdsl) is never touched: no retrain.
+
+. /lib/functions.sh
+
+VDSL_VID=10			# VLAN of interface 'vdsl' (section network.vdsl_sw)
+
+usage() {
+	sed -n '7,11s/^#   //p' "$0" >&2
+	exit 2
+}
+
+# ---- current switch state -------------------------------------------------
+# lists of "section vid ports" for every switch VLAN
+vlans() {
+	local s
+	for s in $(uci -q -X show network | sed -n 's/^network\.\([^.=]*\)=switch_vlan$/\1/p'); do
+		echo "$s $(uci -q get network.$s.vlan) $(uci -q get network.$s.ports)"
+	done
+}
+lan_sw() { vlans | awk '$2 == 1 { print $1; exit }'; }
+
+has_port() {	# has_port "PORTS" N -> u | t | ''
+	local t
+	for t in $1; do
+		case "$t" in
+		"$2"|"$2"\*) echo u; return ;;
+		"$2"t|"$2"t\*) echo t; return ;;
+		esac
+	done
+}
+del_port() {	# del_port "PORTS" N
+	local t out=
+	for t in $1; do
+		case "$t" in "$2"|"$2"t|"$2"\*|"$2"t\*) ;; *) out="$out $t" ;; esac
+	done
+	echo "${out# }"
+}
+norm() {	# front ports in order, CPU port last
+	for t in $*; do echo "$t"; done | sort -n |
+		awk '/^0/ { c = c " " $0; next } { printf "%s ", $0 } END { print substr(c, 2) }' |
+		sed 's/ *$//'
+}
+
+status() {
+	local where= sec vid ports pen len
+	while read -r sec vid ports; do
+		[ "$(has_port "$ports" 5)" = u ] && where="$sec $vid $ports"
+	done <<EOF
+$(vlans)
+EOF
+	pen=$(uci -q get pppoe.vdsl.enabled); len=$(uci -q get lacd.main.enabled)
+	sec=${where%% *}; vid=$(echo "$where" | cut -d' ' -f2); ports=$(echo "$where" | cut -d' ' -f3-)
+	if [ -z "$sec" ]; then
+		echo "mode=custom"; echo "detail=port 5 is not untagged in any switch VLAN"
+	elif [ "$vid" = 1 ]; then
+		echo "mode=bridge"
+	elif [ "$vid" = "$VDSL_VID" ] && [ "$pen" = 1 ] && [ "$len" != 1 ]; then
+		echo "mode=pppoe"
+		uci -q show firewall | grep -q "\.src='vdsl'" && echo "nat=1" || echo "nat=0"
+	elif [ "$vid" = "$VDSL_VID" ] && [ "$len" = 1 ] && [ "$pen" != 1 ]; then
+		echo "mode=lac"; echo "lns=$(uci -q get lacd.default.address)"
+	else
+		echo "mode=custom"; echo "detail=port 5 is in VLAN $vid ($ports)"
+	fi
+	echo "vlan=${vid:-}"
+}
+
+# ---- operations -------------------------------------------------------------
+OPS=
+op() { OPS="$OPS$*
+"; }
+
+set_ports() {	# set_ports SECTION "PORTS" (only if different)
+	local cur; cur=$(uci -q get network.$1.ports)
+	[ "$(norm $cur)" = "$(norm $2)" ] || op "set network.$1.ports='$(norm $2)'"
+}
+
+plan() {
+	local mode=$1 nat=$2 lns=$3 secret=$4 lan cur
+	lan=$(lan_sw)
+	[ -n "$lan" ] || { echo "no switch VLAN 1 (LAN) found" >&2; exit 1; }
+	cur=$(uci -q get network.$lan.ports)
+
+	# port 5 out of every VLAN, then put it where the mode wants it
+	cur=$(del_port "$cur" 5)
+	while read -r sec vid ports; do
+		[ -n "$sec" ] || continue
+		case "$sec" in "$lan"|vdsl_sw) continue ;; esac
+		[ -n "$(has_port "$ports" 5)" ] && set_ports "$sec" "$(del_port "$ports" 5)"
+	done <<EOF
+$(vlans)
+EOF
+
+	uci -q get network.vdsl_sw >/dev/null || {
+		op "set network.vdsl_sw=switch_vlan"
+		op "set network.vdsl_sw.device='switch0'"
+		op "set network.vdsl_sw.vlan='$VDSL_VID'"
+	}
+	uci -q get network.vdsl >/dev/null || {
+		op "set network.vdsl=interface"
+		op "set network.vdsl.device='eth0.$VDSL_VID'"
+		op "set network.vdsl.proto='none'"
+	}
+
+	case "$mode" in
+	bridge)
+		set_ports "$lan" "$cur 5"
+		set_ports vdsl_sw "0t"
+		;;
+	pppoe|lac)
+		set_ports "$lan" "$cur"
+		set_ports vdsl_sw "5 0t"
+		;;
+	esac
+
+	# services on the VDSL side
+	local pon=0 lon=0
+	[ "$mode" = pppoe ] && pon=1
+	[ "$mode" = lac ] && lon=1
+	uci -q get pppoe.vdsl >/dev/null || {
+		op "set pppoe.vdsl=pppoe_server"
+		op "set pppoe.vdsl.interface='vdsl'"
+		op "set pppoe.vdsl.optionsfile='/etc/ppp/pppoe-server-options'"
+	}
+	[ "$(uci -q get pppoe.vdsl.enabled)" = $pon ] || op "set pppoe.vdsl.enabled='$pon'"
+	[ "$pon" = 0 ] || [ "$(uci -q get pppoe.vdsl.interface)" = vdsl ] || op "set pppoe.vdsl.interface='vdsl'"
+	uci -q get lacd.main >/dev/null || op "set lacd.main=lacd"
+	[ "$(uci -q get lacd.main.enabled)" = $lon ] || op "set lacd.main.enabled='$lon'"
+	if [ "$lon" = 1 ]; then
+		[ "$(uci -q get lacd.main.interface)" = vdsl ] || op "set lacd.main.interface='vdsl'"
+		uci -q get lacd.default >/dev/null || op "set lacd.default=lns"
+		[ -z "$lns" ] || op "set lacd.default.address='$lns'"
+		[ -z "$secret" ] || op "set lacd.default.secret='$secret'"
+		[ -n "$lns$(uci -q get lacd.default.address)" ] ||
+			echo "note: no LNS address set (lacd.default.address)" >&2
+	fi
+
+	# NAT for PPPoE subscribers out of the LAN (only when asked; never removed)
+	if [ "$nat" = 1 ]; then
+		uci -q get firewall.vdsl_fwd >/dev/null || {
+			op "set firewall.vdsl_fwd=forwarding"
+			op "set firewall.vdsl_fwd.src='vdsl'"
+			op "set firewall.vdsl_fwd.dest='lan'"
+		}
+		local z
+		for z in $(uci -q -X show firewall | sed -n "s/^firewall\.\([^.]*\)\.name='lan'$/\1/p"); do
+			[ "$(uci -q get firewall.$z.masq)" = 1 ] || op "set firewall.$z.masq='1'"
+		done
+	fi
+}
+
+# ---- main -------------------------------------------------------------------
+PRINT=0
+case "$1" in --print|--dry-run|-n) PRINT=1; shift ;; esac
+mode=$1; [ -n "$mode" ] || usage; shift
+nat=0 lns= secret=
+case "$mode" in
+status) status; exit 0 ;;
+bridge) ;;
+pppoe) [ "$1" = --nat ] && nat=1 ;;
+lac) lns=$1; secret=$2
+	case "$lns$secret" in *\'*|*\"*|*'
+'*) echo "quotes / newlines not allowed in LNS or secret" >&2; exit 2 ;; esac ;;
+*) usage ;;
+esac
+plan "$mode" "$nat" "$lns" "$secret"
+
+if [ "$PRINT" = 1 ]; then
+	printf '%s' "$OPS"
+	exit 0
+fi
+[ -n "$OPS" ] || { echo "already set up as '$mode'"; exit 0; }
+printf '%s' "$OPS" | uci batch
+for c in network pppoe lacd firewall; do uci commit $c; done
+logger -t vdsl-quicksetup "applied '$mode': $(printf '%s' "$OPS" | grep -c .) change(s)"
+printf '%s' "$OPS"
+reload_config
+exit 0

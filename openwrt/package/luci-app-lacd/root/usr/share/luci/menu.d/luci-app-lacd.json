@@ -1,0 +1,14 @@
+{
+	"admin/network/lacd": {
+		"title": "L2TP LAC",
+		"order": 17,
+		"action": {
+			"type": "view",
+			"path": "lacd/lac"
+		},
+		"depends": {
+			"acl": [ "luci-app-lacd" ],
+			"uci": { "lacd": true }
+		}
+	}
+}

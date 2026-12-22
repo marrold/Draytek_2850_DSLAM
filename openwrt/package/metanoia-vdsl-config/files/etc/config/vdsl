@@ -1,0 +1,48 @@
+#
+# DrayTek Vigor 2850 VDSL2 line (Metanoia).  See /etc/init.d/vdsl; changing
+# any of these retrains the line (/etc/init.d/vdsl reload).
+#
+# This file is the line only.  Everything else is native OpenWrt config:
+#   switch      the VDSL side is switch port 5 (front LAN1..4 = 1..4, CPU = 0).
+#               Default: port 5 in VLAN 1 = bridged with the LAN.  For a
+#               PPPoE server or the LAC, move it to VLAN 10 (interface vdsl).
+#   interface   'vdsl' = eth0.10, firewall zone 'vdsl' (input rejected)
+#   PPPoE       /etc/config/pppoe   (pppoe-server + pppoe-server-aaa)
+#   LAC         /etc/config/lacd
+#
+config vdsl 'global'
+	option enabled '1'
+	# co  = exchange end (far end: modem / extender in RT mode)
+	# cpe = customer end (far end: DSLAM / extender in OT mode)
+	option mode 'co'
+	# DSP firmware: v2 = Planet 2.0b131014 (default; trains with third-party
+	# modems, e.g. Lantiq/vectoring CPEs), v1 = Planet 1.1b121005 (optional:
+	# opkg install metanoia-vdsl-firmware-v1).  'package' = explicit path, wins.
+	option firmware 'v2'
+	# option package '/lib/firmware/metanoia/firmware_package.b'
+	# named band-plan set from the firmware package: annex, band plan, US0,
+	# PSD masks ('metanoia-ctl bandplans' lists them; '' = DSP defaults).
+	# E.g. Openreach FTTC: 'AnnexB_B8-11_998ADE17-M2x-A'
+	# option bandplan ''
+	# what shares the pair: pots (default with a band plan) | isdn | plan
+	# (keep the set's own).  NB the package's "AnnexB_*" sets are the G.993.2
+	# Annex B band plans (997/998, Europe incl. UK) and would select ISDN;
+	# UK/Openreach is 998ADE17 over POTS, so keep 'pots' there.
+	# option line 'pots'
+	# VDSL2 profiles allowed (default all); the line trains the highest
+	# one both ends support.  E.g. 17a and below only:
+	# list profiles '8a'  ... list profiles '17a'
+	# G.994.1 handshake carrier set: auto | a43 | b43 | v43
+	option carrier 'auto'
+	# line rate limits, kbit/s (128-200000; default = no cap).  Rates are
+	# externally limited by the internal 100 Mbit/s link to the switch.
+	# E.g. Openreach FTTC 80/20: 80000 / 20000.
+	# option max_rate_down '80000'
+	# option max_rate_up '20000'
+	# option min_rate_down '128'
+	# option min_rate_up '128'
+
+	# CPE identity (cpe mode only; serial defaults to the MAC in ASCII)
+	# option vendor_id '2E2D44726179285000'
+	# option version '313431344333'
+	# option serial ''

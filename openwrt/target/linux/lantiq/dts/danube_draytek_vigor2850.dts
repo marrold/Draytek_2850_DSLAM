@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * DrayTek Vigor 2850 (Infineon/Lantiq Danube).
+ *
+ * Based on the Arcadyan ARV7510PW22 (same SoC + 16 MB lantiq,nor + Ralink PCI
+ * Wi-Fi + VMMC voice).  Adds the Metanoia MT2301/MT3301 VDSL chip on the local
+ * bus (EBU) and the Danube STP/LED shift-register for the front-panel LEDs.
+ *
+ * UNTESTED - no board.  Every value marked TODO(hw) is a guess that needs a
+ * NOR dump / GPIO probe / the DrayOS decompile (cisco-project/vigor2850/):
+ *   - Metanoia RDY/IRQ/reset GPIOs (HPI address now known: CS0+0xf00000)
+ *   - LED shift-register bit assignments
+ *   - button/GPIO map, Wi-Fi PCI id + EEPROM offset
+ */
+/dts-v1/;
+
+#include "danube.dtsi"
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	compatible = "draytek,vigor2850", "lantiq,xway", "lantiq,danube";
+	model = "DrayTek Vigor 2850";
+
+	chosen {
+		bootargs = "console=ttyLTQ0,115200";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x4000000>;		/* 64 MB */
+	};
+
+	aliases {
+		led-boot = &led_act;
+		led-failsafe = &led_act;
+		led-running = &led_act;
+		led-upgrade = &led_act;
+		led-usb = &led_usb;
+	};
+
+	/*
+	 * Front-panel LEDs on the Danube STP shift register (&gpios), mapped
+	 * 2026-12-20 by sweeping each bit.  All active low except ADSL.  Bit 17
+	 * drives nothing; bits 0-9 and 11-15 drive nothing visible.  VDSL is not
+	 * on the STP (CPLD or Metanoia) - TODO(hw).
+	 */
+	leds {
+		compatible = "gpio-leds";
+
+		adsl {
+			label = "green:adsl";
+			gpios = <&gpios 9 GPIO_ACTIVE_HIGH>;
+		};
+		wcf {
+			label = "green:wcf";
+			gpios = <&gpios 16 GPIO_ACTIVE_LOW>;
+		};
+		led_usb: usb {
+			label = "green:usb";
+			gpios = <&gpios 18 GPIO_ACTIVE_LOW>;
+		};
+		dos {
+			label = "green:dos";
+			gpios = <&gpios 19 GPIO_ACTIVE_LOW>;
+		};
+		qos {
+			label = "green:qos";
+			gpios = <&gpios 20 GPIO_ACTIVE_LOW>;
+		};
+		vpn {
+			label = "green:vpn";
+			gpios = <&gpios 21 GPIO_ACTIVE_LOW>;
+		};
+		wan2 {
+			label = "green:wan2";
+			gpios = <&gpios 22 GPIO_ACTIVE_LOW>;
+		};
+		led_act: act {
+			label = "green:act";
+			gpios = <&gpios 23 GPIO_ACTIVE_LOW>;
+			default-state = "keep";
+		};
+	};
+
+
+	/* Found 2026-12-20 by watching GPIO P0/P1_IN while pressing them */
+	keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <100>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio 3 GPIO_ACTIVE_LOW>;	/* P0.3 */
+			linux,code = <KEY_RESTART>;
+		};
+
+		wps {
+			label = "wps";			/* board button; WPS on Wi-Fi models */
+			gpios = <&gpio 21 GPIO_ACTIVE_LOW>;	/* P1.5 */
+			linux,code = <KEY_WPS_BUTTON>;
+		};
+	};
+};
+
+/* Danube STP/LED shift-register block - drives the LEDs above */
+&gpios {
+	status = "okay";
+	lantiq,shadow = <0xffff>;	/* TODO(hw): real shadow from danube_led_init */
+	lantiq,groups = <0x7>;		/* TODO(hw): which STP groups are populated */
+};
+
+/*
+ * Local bus (EBU). addrsel0 holds the NOR flash; the Metanoia VDSL chip sits
+ * on a second chip-select. TODO(hw): set the real CS base/size from the EBU
+ * ADDRSEL registers (DrayOS decompile / board). Placeholder: bank 1.
+ */
+&localbus {
+	flash@0 {
+		compatible = "lantiq,nor";
+		bank-width = <2>;
+		/* MXIC 29LV640BB, 8 MB (U-Boot flinfo: 127x64K + 8x8K at the top) */
+		reg = <0 0x0 0x800000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			/* From the DrayBoot env (f_*_addr), 2026-12-20 */
+			partition@0 {
+				label = "uboot";		/* incl. DDR tuning cfg at 0xffb8 */
+				reg = <0x0 0x10000>;
+				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					/* DrayBoot keeps IP, netmask and the MAC here
+					 * (0xfff0: c0a80101 ffffff00 001daaa7b848) */
+					macaddr_uboot_fff8: macaddr@fff8 {
+						compatible = "mac-base";
+						reg = <0xfff8 0x6>;
+						#nvmem-cell-cells = <1>;
+					};
+				};
+			};
+			partition@10000 {
+				label = "drayboot-cfg";		/* DrayBoot config: magic 0x12345678, IP, model 0x2850 */
+				reg = <0x10000 0x40000>;
+				read-only;
+			};
+			partition@50000 {
+				/* DrayTek header + lzma-loader: DrayBoot's "Try DrayOS"
+				 * path checks this block and runs the loader, which
+				 * boots the uImage at 0x60000 (see docs/FLASHING.md).
+				 * Writable only for the first-boot header fix-up. */
+				label = "loader";
+				reg = <0x50000 0x10000>;
+			};
+			partition@60000 {
+				label = "firmware";
+				reg = <0x60000 0x780000>;
+			};
+			partition@7e0000 {
+				label = "fwdiag";		/* fwdiag at 0x7efc00 */
+				reg = <0x7e0000 0x10000>;
+				read-only;
+			};
+			partition@7f0000 {
+				label = "ubootconfig";		/* U-Boot env, MAC; DrayOS sysconfig at 0x7f1000 */
+				reg = <0x7f0000 0x10000>;
+				read-only;
+			};
+		};
+	};
+
+	/*
+	 * Metanoia MT2301 host port (HPI), behind the XC9572XL CPLD on CS0 (all
+	 * from DrayOS 3.8.8.2, see docs/BOARD.md):
+	 *  - HPI at CS0+0xf00000, 16-bit, byte duplicated on both halves;
+	 *  - write-only CPLD latch at CS0+0x800000: DrayOS runs it at 0x1c,
+	 *    bit 0x10 = Metanoia reset (active low); 0x40 = another reset;
+	 *  - CS0 timing BUSCON0 = 0x0001d7ff (DrayOS 0x8001d7ff minus WRDIS);
+	 *  - no ready/irq GPIOs (DrayOS uses none).
+	 */
+	metanoia@f00000 {
+		compatible = "metanoia,mt2301";
+		reg = <0 0xf00000 0x1000>,	/* HPI */
+		      <0 0x800000 0x2>;		/* CPLD latch */
+		metanoia,hpi-16bit;
+		metanoia,latch-init = <0x1c>;
+		metanoia,latch-reset-mask = <0x10>;
+		lantiq,ebu-buscon = <0x1e105360 0x0001d7ff>;
+		status = "okay";
+	};
+};
+
+/*
+ * Danube ETOP -> AR8316 port 0, 100M.  "rmii" gives ETOP_CFG 0x14a, the setting
+ * that works on this board (plain "mii" = 0x148 receives nothing); the AR8316
+ * keeps the bootloader POSTRIP 0x01061b71 and its CPU port runs at 100M
+ * (patches-6.6/951-ar8316-mii-keep-postrip.patch).
+ */
+&gsw {
+	phy-mode = "rmii";
+	nvmem-cells = <&macaddr_uboot_fff8 0>;
+	nvmem-cell-names = "mac-address";
+};
+
+/* No PCI devices fitted on this unit (DrayOS bus scan empty, no WLAN card);
+ * probing it gave a data bus error in ltq_pci_probe.  Re-enable for Vn models. */
+&pci0 {
+	status = "disabled";
+};
+
+&usb_phy { status = "okay"; };
+&usb { status = "okay"; };
+
+/* Danube voice DSP (V/Vn models) - parked, see docs/VOICE.md */
+&vmmc {
+	status = "disabled";
+};

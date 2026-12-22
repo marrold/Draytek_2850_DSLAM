@@ -1,0 +1,43 @@
+# lacd: PPPoE -> L2TPv2 access concentrator.  Every PPPoE session that
+# arrives on 'interface' is carried in an L2TP tunnel to an LNS.  Don't enable
+# the PPPoE server (/etc/config/pppoe) on the same interface: lacd refuses to
+# start then.
+config lacd 'main'
+	option enabled '0'
+	# network interface whose PPPoE sessions are tunnelled
+	option interface 'vdsl'
+	option hostname 'vigor2850-lac'
+	option ac_name 'vigor2850'
+	option max_sessions '64'
+	# auto: transparent with one LNS and no domains (the LNS does LCP and
+	# authentication), otherwise lacd authenticates locally (CHAP, PAP if
+	# the client insists) to learn the user name and picks the LNS, then
+	# hands over with proxy LCP/authentication.  Or: chap | chap-only | pap |
+	# transparent
+	option auth 'auto'
+	# LNS for users whose domain matches no 'domain' below ('reject' = none);
+	# empty = the 'lns' section called 'default'
+	# option default 'default'
+	# RADIUS steering: ask a RADIUS server first; an Access-Accept with
+	# RFC 2868 tunnel attributes (Tunnel-Type L2TP, Tunnel-Server-Endpoint,
+	# Tunnel-Password, ...) or Cisco vpdn:ip-addresses / vpdn:l2tp-tunnel-
+	# password picks the LNS (a tunnel is opened for it if it isn't one
+	# below).  No tunnel attributes or no answer: the domains / default below.
+	#   user:   the subscriber's own user name + CHAP/PAP credentials
+	#           (Access-Reject = the user is refused)
+	#   domain: Cisco-style lookup, User-Name = the realm, password below
+	#           (Access-Reject = no VPDN for the domain: domains / default)
+	# option radius_server '192.0.2.5'
+	# option radius_port '1812'
+	# option radius_secret 'secret'
+	# option radius_mode 'user'
+	# option radius_password 'cisco'
+	# option radius_nas_id 'vigor2850-lac'
+
+# one section per LNS; user@DOMAIN goes to the LNS listing DOMAIN
+config lns 'default'
+	option address ''
+	option port '1701'
+	# tunnel authentication shared secret ('' = none)
+	option secret ''
+	# list domain 'isp-a.example'

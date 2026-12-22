@@ -1,0 +1,14 @@
+{
+	"luci-app-pppoe-server": {
+		"description": "Grant access to the PPPoE server settings",
+		"read": {
+			"file": {
+				"/sys/class/net": [ "list" ]
+			},
+			"uci": [ "pppoe", "lacd" ]
+		},
+		"write": {
+			"uci": [ "pppoe" ]
+		}
+	}
+}

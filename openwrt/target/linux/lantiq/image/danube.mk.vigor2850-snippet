@@ -1,0 +1,49 @@
+# Append this Device definition to target/linux/lantiq/image/danube.mk in the
+# OpenWrt tree to build the Vigor 2850 image. (Kept here as a snippet so it
+# survives outside the buildroot; see docs/BUILD.md.)
+#
+# Flash: 0x50000 "loader" (DrayTek header + lzma-loader, 64 KB),
+#        0x60000 "firmware" (uImage + squashfs + jffs2), see docs/FLASHING.md.
+# Images: sysupgrade.bin (for "firmware") and draytek.all (installs from
+#         stock DrayOS web/FTP upgrade or DrayBoot TFTP recovery).
+
+VIGOR2850_LOADER_CMDLINE := console=ttyLTQ0,115200
+
+define Build/loader-vigor2850-compile
+	$(call Build/loader-common, \
+		FLASH_START=0x10000000 \
+		FLASH_OFFS=0x60000 \
+		FLASH_MAX=0x0 \
+		KERNEL_MAGIC=0x27051956 \
+		KERNEL_CMDLINE="$(VIGOR2850_LOADER_CMDLINE)" \
+	)
+endef
+
+define Build/draytek-all
+	python3 -I $(TOPDIR)/scripts/mkdraytek.py \
+		--loader $(KDIR)/loader-$(DEVICE_NAME).bin \
+		--image $@ -o $@.new
+	mv $@.new $@
+endef
+
+define Device/draytek_vigor2850
+  DEVICE_VENDOR := DrayTek
+  DEVICE_MODEL := Vigor 2850
+  IMAGE_SIZE := 7680k
+  SOC := danube
+  DEVICE_COMPAT_VERSION := 2.0
+  DEVICE_COMPAT_MESSAGE := Flash layout changed (firmware now at 0x60000). \
+	Install the draytek.all image once (DrayBoot TFTP recovery or mtd).
+  COMPILE := loader-$(1).bin
+  COMPILE/loader-$(1).bin := loader-vigor2850-compile
+  IMAGES += draytek.all
+  IMAGE/draytek.all := append-kernel | append-rootfs | pad-rootfs | \
+	check-size | draytek-all
+  DEVICE_PACKAGES := kmod-metanoia-vdsl metanoia-ctl metanoia-vdsl-config metanoia-vdsl-firmware \
+	kmod-usb-dwc2 kmod-usb-ledtrig-usbport \
+	pppoe-server-aaa luci-app-pppoe-server kmod-l2tp kmod-pppol2tp xl2tpd \
+	kmod-wireguard wireguard-tools luci-light luci-app-vdsl lacd luci-app-lacd \
+	-wpad-basic-mbedtls -iw -iwinfo
+  DEFAULT := n
+endef
+TARGET_DEVICES += draytek_vigor2850

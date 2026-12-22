@@ -1,0 +1,44 @@
+{
+	"admin/status/vdsl": {
+		"title": "VDSL",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "vdsl/status"
+		},
+		"depends": {
+			"acl": [ "luci-app-vdsl" ],
+			"uci": { "vdsl": true }
+		}
+	},
+
+	"admin/network/vdsl": {
+		"title": "VDSL",
+		"order": 15,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-vdsl" ],
+			"uci": { "vdsl": true }
+		}
+	},
+
+	"admin/network/vdsl/line": {
+		"title": "Line",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "vdsl/settings"
+		}
+	},
+
+	"admin/network/vdsl/quick": {
+		"title": "Quick setup",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "vdsl/quick"
+		}
+	}
+}

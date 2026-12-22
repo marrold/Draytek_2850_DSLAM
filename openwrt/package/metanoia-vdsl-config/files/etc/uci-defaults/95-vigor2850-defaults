@@ -1,0 +1,93 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Vigor 2850 out-of-the-box: one bridge (LAN1-4 + VDSL), management address
+# from a DHCP client on br-lan, no services that could act as rogue servers
+# on the upstream LAN, no WAN.  Also creates, once, the native config the
+# VDSL side uses when it isn't bridged: switch VLAN 10 (CPU only until port
+# 5 is moved there), interface 'vdsl' on eth0.10, its DHCP section (off) and
+# firewall zone 'vdsl' (input rejected; DHCP/DNS/ICMP allowed; PPPoE ppp+).
+# All of it is ordinary config afterwards: nothing rewrites it.  Applied once per fresh install: uci-defaults
+# from the ROM run again after a settings-preserving sysupgrade, and the
+# restored system config then carries the flag, so the user's network
+# settings are left alone.
+
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = draytek,vigor2850 ] || exit 0
+[ "$(uci -q get system.@system[0].vigor2850_defaults)" = 1 ] && exit 0
+
+uci -q batch <<EOF
+set system.@system[0].vigor2850_defaults='1'
+set system.@system[0].hostname='vigor2850'
+set network.lan.proto='dhcp'
+delete network.lan.ipaddr
+delete network.lan.netmask
+delete network.lan.ip6assign
+delete network.wan
+delete network.wan6
+set dhcp.lan.ignore='1'
+set dhcp.lan.dhcpv6='disabled'
+set dhcp.lan.ra='disabled'
+delete dhcp.wan
+EOF
+# VDSL = switch port 5: bridged into VLAN 1 (the LAN) by default
+for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=switch_vlan$/\1/p"); do
+	[ "$(uci -q get network.$s.vlan)" = 1 ] || continue
+	ports=$(uci -q get network.$s.ports)
+	case " $ports " in *" 5 "*|*" 5t "*) ;; *)
+		uci -q set network.$s.ports="$(echo "$ports" | sed 's/ *0t$//') 5 0t" ;;
+	esac
+done
+# Name br-lan in the lan firewall zone.  With a DHCP lan, fw4's boot-time
+# start (before netifd) doesn't know the zone's device yet, so LAN input
+# only worked after the reload on lan ifup; on a first boot that reload was
+# seen to fail (2026-12-22), leaving the LAN rejected ("connection refused")
+# until a firewall restart.  A static device renders the rule from the start.
+for z in $(uci -q show firewall | sed -n "s/^firewall\.\([^.=]*\)=zone$/\1/p"); do
+	[ "$(uci -q get firewall.$z.name)" = lan ] || continue
+	uci -q get firewall.$z.device | grep -qw br-lan ||
+		uci -q add_list firewall.$z.device='br-lan'
+done
+uci -q batch <<EOF
+set network.vdsl_sw=switch_vlan
+set network.vdsl_sw.device='switch0'
+set network.vdsl_sw.vlan='10'
+set network.vdsl_sw.ports='0t'
+set network.vdsl=interface
+set network.vdsl.device='eth0.10'
+set network.vdsl.proto='none'
+set dhcp.vdsl=dhcp
+set dhcp.vdsl.interface='vdsl'
+set dhcp.vdsl.start='100'
+set dhcp.vdsl.limit='100'
+set dhcp.vdsl.leasetime='12h'
+set dhcp.vdsl.ignore='1'
+set firewall.vdsl_zone=zone
+set firewall.vdsl_zone.name='vdsl'
+set firewall.vdsl_zone.input='REJECT'
+set firewall.vdsl_zone.output='ACCEPT'
+set firewall.vdsl_zone.forward='REJECT'
+add_list firewall.vdsl_zone.network='vdsl'
+add_list firewall.vdsl_zone.device='ppp+'
+set firewall.vdsl_dhcp=rule
+set firewall.vdsl_dhcp.name='vdsl-dhcp'
+set firewall.vdsl_dhcp.src='vdsl'
+set firewall.vdsl_dhcp.proto='udp'
+set firewall.vdsl_dhcp.dest_port='67'
+set firewall.vdsl_dhcp.target='ACCEPT'
+set firewall.vdsl_dns=rule
+set firewall.vdsl_dns.name='vdsl-dns'
+set firewall.vdsl_dns.src='vdsl'
+set firewall.vdsl_dns.proto='tcp udp'
+set firewall.vdsl_dns.dest_port='53'
+set firewall.vdsl_dns.target='ACCEPT'
+set firewall.vdsl_icmp=rule
+set firewall.vdsl_icmp.name='vdsl-icmp'
+set firewall.vdsl_icmp.src='vdsl'
+set firewall.vdsl_icmp.proto='icmp'
+set firewall.vdsl_icmp.target='ACCEPT'
+EOF
+uci commit system
+uci commit network
+uci commit dhcp
+uci commit firewall
+/etc/init.d/odhcpd disable 2>/dev/null
+exit 0

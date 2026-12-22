@@ -1,0 +1,229 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0
+# Metanoia VDSL2 line bring-up on the DrayTek Vigor 2850 (CO or CPE).  Only
+# the line: switch, interfaces, firewall, PPPoE and LAC are native config
+# (see /etc/config/vdsl).  Sequence mirrors DrayOS 3.8.8.2: load DSP firmware, set
+# MIBs, disconnect, connect.  A monitor logs line state changes.
+START=91
+STOP=10
+USE_PROCD=1
+
+. /lib/functions.sh
+
+CTL=/usr/sbin/metanoia-ctl
+SIG=/tmp/vdsl.linesig
+LOADED=/tmp/vdsl.package	# package actually loaded (its MIB map talks to the chip)
+FW=/lib/firmware/metanoia
+
+# settings that need the chip reloaded / the line retrained
+line_sig() {
+	uci -q show vdsl.global | grep -E '\.(enabled|mode|firmware|package|profiles?|carrier|vendor_id|version|serial|bandplan|line|(max|min)_rate_(down|up))=' | md5sum
+}
+
+# VDSL2 profiles allowed (list 'profiles', default all).  Two encodings:
+#   0.9.35.1  G.997.1 bitmap, bit 0..7 = 8a 8b 8c 8d 12a 12b 17a 30a: what
+#             the CO offers (tested: the line trains the highest allowed)
+#   1.1.21.1  Metanoia/DrayOS mask, 8a..12b = bits 0-5, 17a = 8, 30a = 9
+#             (DrayOS 'wan vdsl profile'); no effect in CO mode (tested)
+# Prints "<g997 hex> <metanoia hex>"; unknown names are logged and skipped.
+# $2 = the band plan's 0.9.35.1 (hex), if one is applied.
+profile_masks() {
+	local list p g=0 m=0
+	config_get list global profiles "8a 8b 8c 8d 12a 12b 17a 30a"
+	for p in $list; do
+		case "$p" in
+		8a)  g=$((g | 0x01)); m=$((m | 0x001)) ;;
+		8b)  g=$((g | 0x02)); m=$((m | 0x002)) ;;
+		8c)  g=$((g | 0x04)); m=$((m | 0x004)) ;;
+		8d)  g=$((g | 0x08)); m=$((m | 0x008)) ;;
+		12a) g=$((g | 0x10)); m=$((m | 0x010)) ;;
+		12b) g=$((g | 0x20)); m=$((m | 0x020)) ;;
+		17a) g=$((g | 0x40)); m=$((m | 0x100)) ;;
+		30a) g=$((g | 0x80)); m=$((m | 0x200)) ;;
+		*)   logger -t vdsl "unknown VDSL2 profile '$p' ignored" ;;
+		esac
+	done
+	[ $g -ne 0 ] || { logger -t vdsl "no valid profile allowed, allowing all"; g=0xFF; m=0x33F; }
+	# a band plan's own profile is the highest it defines: offer nothing above
+	if [ -n "$2" ] && [ $((0x$2)) -ne 0 ]; then
+		local cap=$(( (0x$2 << 1) - 1 ))
+		[ $((g & cap)) -ne 0 ] && g=$((g & cap)) || g=$((0x$2))
+	fi
+	printf '%06X %X\n' $g $m
+}
+
+# G.994.1 handshake carrier set (DrayOS 'wan vdsl carrier'); a hex value is
+# passed through for older configs
+carrier_val() {
+	case "$1" in
+	''|auto) echo 0 ;;
+	a43) echo 1 ;;
+	b43) echo 2 ;;
+	v43) echo 7 ;;
+	*[!0-9a-fA-F]*) logger -t vdsl "unknown carrier '$1', using auto"; echo 0 ;;
+	*) echo "$1" ;;
+	esac
+}
+
+# rate limits in kbit/s (DSP defaults: min 128, max 200000 = no cap)
+rate_mib() {	# option oid default
+	local v
+	config_get v global "$1" "$3"
+	case "$v" in
+	''|*[!0-9]*) logger -t vdsl "$1 '$v' is not a number (kbit/s), using $3"; v=$3 ;;
+	esac
+	[ "$v" -ge 128 ] && [ "$v" -le 200000 ] || {
+		logger -t vdsl "$1 $v out of range 128-200000 kbit/s, using $3"; v=$3; }
+	mib_set "$2" "$(printf '%06X' "$v")"
+	echo "$v"
+}
+
+mib_set() {
+	$CTL set "$1" "$2" >/dev/null || logger -t vdsl "MIB $1 = $2 failed"
+}
+
+mac_hex() {	# MAC as ASCII hex, NUL-terminated (DrayOS serial format)
+	local mac
+	mac=$(cat /sys/class/net/eth0/address 2>/dev/null | tr a-f A-F)
+	[ -n "$mac" ] || return
+	while [ -n "$mac" ]; do
+		printf '%02x' "'${mac%"${mac#?}"}"
+		mac=${mac#?}
+	done
+	printf '00'
+}
+
+# firmware package: 'package' (explicit path) wins; else 'firmware'
+# v2 (default, Planet 2.0b131014) or v1 (Planet 1.1b121005)
+fw_package() {
+	local package firmware
+	config_get package global package
+	config_get firmware global firmware v2
+	if [ -z "$package" ]; then
+		case "$firmware" in
+		v1) package=$FW/firmware_package_v1.1b121005.b ;;
+		v2) package=$FW/firmware_package_v2.0b131014.b ;;
+		*)  logger -t vdsl "unknown firmware '$firmware', using the default"
+		    package=$FW/firmware_package.b ;;
+		esac
+	fi
+	if [ ! -f "$package" ]; then
+		logger -t vdsl "$package not found (package not installed?), using the default"
+		package=$FW/firmware_package.b
+	fi
+	if [ ! -f "$package" ]; then	# no v2 package: take whichever is installed
+		package=$(ls $FW/firmware_package_v*.b 2>/dev/null | tail -1)
+		logger -t vdsl "default firmware missing, using ${package:-nothing}"
+	fi
+	echo "$package"
+}
+
+bring_up() {
+	local mode package profile carrier vendor version serial masks bandplan
+	config_get mode    global mode co
+	package=$(fw_package)
+	config_get bandplan global bandplan
+	config_get carrier global carrier auto
+	config_get vendor  global vendor_id
+	config_get version global version
+	config_get serial  global serial
+
+	export MT_PACKAGE="$package"
+	logger -t vdsl "loading $mode firmware from $package"
+	$CTL "$mode" "$package" >/dev/null || {
+		logger -t vdsl "firmware load failed"
+		return 1
+	}
+	echo "$package" > "$LOADED"
+	# named band-plan set from the package (annex, band plan, US0, PSD masks,
+	# ...; see 'metanoia-ctl bandplans'), then our own settings on top
+	local planprof=
+	if [ -n "$bandplan" ]; then
+		if $CTL bandplan "$bandplan" >/dev/null 2>&1; then
+			planprof=$($CTL bandplan "$bandplan" -n | awk '$1 == "0.9.35.1" { print $2 }')
+			logger -t vdsl "band plan $bandplan applied"
+		else
+			logger -t vdsl "band plan '$bandplan' failed (not in $package?); DSP defaults"
+		fi
+	fi
+	# what shares the pair, ADSL-style: MIB 1.1.1.1 1 = POTS, 2 = ISDN.  The
+	# package's "AnnexB" sets (G.993.2 Annex B = the 997/998 band-plan family)
+	# all write 2, but e.g. Openreach FTTC is 998ADE17 over POTS: with 2 a
+	# POTS modem (Vigor 130) never starts the handshake (tested).  So with a
+	# band plan the default is POTS; 'plan' keeps the set's own value.
+	local line
+	config_get line global line
+	case "${line:-${bandplan:+pots}}" in
+	pots) mib_set 1.1.1.1 000001 ;;
+	isdn) mib_set 1.1.1.1 000002 ;;
+	plan|'') ;;
+	*) logger -t vdsl "unknown line '$line' (pots|isdn|plan)" ;;
+	esac
+	masks=$(profile_masks "" "$planprof")
+	# 'profile' (hex, Metanoia mask) is the old option: overrides 1.1.21.1
+	config_get profile global profile "${masks#* }"
+	mib_set 0.9.35.1 "${masks% *}"
+	mib_set 1.1.21.1 "$profile"
+	mib_set 1.1.2 "$(carrier_val "$carrier")"
+	logger -t vdsl "${bandplan:+band plan $bandplan, }${line:+line $line, }profiles 0.9.35.1=${masks% *} 1.1.21.1=$profile, carrier $carrier"
+	# G.997.1 order: .2/.6 downstream, .3/.7 upstream (min / max)
+	local mind minu maxd maxu
+	mind=$(rate_mib min_rate_down 0.12.2.1 128)
+	minu=$(rate_mib min_rate_up   0.12.3.1 128)
+	maxd=$(rate_mib max_rate_down 0.12.6.1 200000)
+	maxu=$(rate_mib max_rate_up   0.12.7.1 200000)
+	[ "$mind" -le "$maxd" ] && [ "$minu" -le "$maxu" ] ||
+		logger -t vdsl "min rate above max rate: the line won't train"
+	logger -t vdsl "rate limits down $mind-$maxd up $minu-$maxu kbit/s"
+	if [ "$mode" = cpe ]; then
+		[ -n "$serial" ] || serial=$(mac_hex)
+		[ -n "$vendor" ]  && mib_set 0.7.3.2 "$vendor"
+		[ -n "$version" ] && mib_set 0.7.4.2 "$version"
+		[ -n "$serial" ]  && mib_set 0.7.5.2 "$serial"
+	fi
+	$CTL disconnect >/dev/null
+	sleep 1
+	$CTL connect >/dev/null || { logger -t vdsl "connect failed"; return 1; }
+	logger -t vdsl "$mode: connect issued, training"
+}
+
+start_service() {
+	local enabled package
+	config_load vdsl
+	config_get_bool enabled global enabled 0
+	[ "$enabled" = 1 ] || { logger -t vdsl "disabled"; return 0; }
+	[ -c /dev/vdsl ] || { logger -t vdsl "no /dev/vdsl (driver not loaded)"; return 1; }
+	# published images have no DSP firmware: it is downloaded on the router
+	if [ -z "$(ls $FW/firmware_package*.b 2>/dev/null)" ] && [ -z "$(uci -q get vdsl.global.package)" ]; then
+		logger -t vdsl "no DSP firmware installed: run vdsl-firmware-install (or Network -> VDSL)"
+		echo "$(date +%s) nofirmware" > /tmp/vdsl.status
+		return 1
+	fi
+
+	bring_up || return 1
+	line_sig > "$SIG"
+
+	package=$(cat "$LOADED")
+	procd_open_instance monitor
+	procd_set_param env MT_PACKAGE="$package"
+	procd_set_param command /usr/sbin/vdsl-monitor
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+stop_service() {
+	local package
+	package=$(cat "$LOADED" 2>/dev/null)
+	[ -n "$package" ] || { config_load vdsl; package=$(fw_package); }
+	[ -c /dev/vdsl ] && MT_PACKAGE="$package" $CTL disconnect >/dev/null 2>&1
+}
+
+# config change: retrain only if a line setting changed
+reload_service() {
+	[ "$(line_sig)" = "$(cat "$SIG" 2>/dev/null)" ] && return 0
+	stop; start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "vdsl"
+}

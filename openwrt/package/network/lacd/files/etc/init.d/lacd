@@ -1,0 +1,109 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0
+# lacd: PPPoE -> L2TPv2 LAC, from /etc/config/lacd (config file for lacd in
+# /var/run/lacd.conf, mode 600: it holds the tunnel secrets).
+START=92
+USE_PROCD=1
+
+CONF=/var/run/lacd.conf
+
+pppoe_conflict=
+check_pppoe() {	# a PPPoE server on the same interface answers the same PADIs
+	local en ifc
+	config_get_bool en "$1" enabled 1
+	config_get ifc "$1" interface
+	[ "$en" = 1 ] && [ "$ifc" = "$iface" ] && pppoe_conflict="$1"
+}
+
+nlns=0
+emit_lns() {
+	local addr port secret d
+	config_get addr "$1" address
+	config_get port "$1" port 1701
+	config_get secret "$1" secret
+	[ -n "$addr" ] || { logger -t lacd "lns $1: no address, skipped"; return; }
+	echo "lns $1 $addr $port"
+	[ -n "$secret" ] && echo "secret $1 $secret"
+	config_list_foreach "$1" domain emit_domain "$1"
+	nlns=$((nlns + 1))
+}
+emit_domain() { echo "domain $2 $1"; }
+
+start_service() {
+	local enabled iface host acname max auth def dev
+	config_load lacd
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = 1 ] || return 0
+	config_get iface  main interface vdsl
+	config_get host   main hostname vigor2850-lac
+	config_get acname main ac_name vigor2850
+	config_get max    main max_sessions 64
+	config_get auth   main auth auto
+	config_get def    main default
+	local rsrv rport rsec rmode rpw rnas
+	config_get rsrv   main radius_server
+	config_get rport  main radius_port 1812
+	config_get rsec   main radius_secret
+	config_get rmode  main radius_mode user
+	config_get rpw    main radius_password
+	config_get rnas   main radius_nas_id
+
+	if [ -f /etc/config/pppoe ]; then
+		config_load pppoe
+		config_foreach check_pppoe pppoe_server
+		[ -z "$pppoe_conflict" ] || {
+			logger -t lacd "PPPoE server pppoe.$pppoe_conflict is enabled on '$iface' too: not starting"
+			return 1
+		}
+		config_load lacd
+	fi
+
+	. /lib/functions/network.sh
+	network_get_device dev "$iface" || dev=$(uci -q get network."$iface".device)
+	[ -n "$dev" ] || { logger -t lacd "no device for interface '$iface'"; return 1; }
+
+	mkdir -p /var/run
+	(
+		umask 077
+		{
+			echo "hostname $host"
+			echo "ac_name $acname"
+			echo "max_sessions $max"
+			[ "$auth" = auto ] || echo "auth $auth"
+			config_foreach emit_lns lns
+			if [ -n "$rsrv" ]; then
+				echo "radius_server $rsrv $rport"
+				echo "radius_secret $rsec"
+				echo "radius_mode $rmode"
+				[ -n "$rpw" ] && echo "radius_password $rpw"
+				[ -n "$rnas" ] && echo "radius_nas_id $rnas"
+			fi
+			if [ -n "$def" ]; then
+				echo "default $def"
+			elif uci -q get lacd.default >/dev/null && [ -n "$(uci -q get lacd.default.address)" ]; then
+				echo "default default"
+			else
+				echo "default reject"
+			fi
+		} > "$CONF"
+	)
+	grep -qE '^(lns|radius_server) ' "$CONF" ||
+		{ logger -t lacd "no LNS with an address (and no RADIUS) in /etc/config/lacd"; return 1; }
+	[ -z "$rsrv" ] || [ -n "$rsec" ] || { logger -t lacd "radius_server set but no radius_secret"; return 1; }
+	[ -z "$rsrv" ] || [ "$auth" != transparent ] ||
+		{ logger -t lacd "RADIUS steering needs auth other than 'transparent'"; return 1; }
+
+	procd_open_instance
+	procd_set_param command /usr/sbin/lacd -i "$dev" -c "$CONF"
+	procd_set_param file "$CONF"
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+service_triggers() {
+	local iface
+	procd_add_reload_trigger "lacd" "pppoe"
+	config_load lacd
+	config_get iface main interface vdsl
+	procd_add_reload_interface_trigger "$iface"
+}
