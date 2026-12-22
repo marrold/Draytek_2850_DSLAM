@@ -46,6 +46,7 @@ The build produces a DrayTek-format `.all` file. You can upload it through the s
 - [docs/FLASHING.md](docs/FLASHING.md): installing, and recovering the box (technical)
 - [docs/BOARD.md](docs/BOARD.md): hardware notes and the bring-up log
 - [docs/NEXTSTEPS.md](docs/NEXTSTEPS.md): current status and what's still open
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send changes
 
 ## License
 
