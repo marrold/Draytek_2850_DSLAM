@@ -17,10 +17,25 @@ Pull requests are welcome, small or large, written by hand or with an AI tool. T
 
 ## What a pull request needs
 
-1. **Say what you tested**, and how. There is no test suite; the `lacd` bench scripts in `openwrt/package/network/lacd/test/` need a Linux host with network namespaces ([docs/LAC.md](docs/LAC.md#test-bench)).
-2. **It builds.** CI builds every pull request ([.github/workflows/build.yml](.github/workflows/build.yml)), about 1.5 to 2 hours without the builder image, and fails if any DSP firmware ends up in the image.
-3. **Tried on a router** if it touches the driver, the device tree, boot, flash or install: say what you ran, and with which modem at the other end of the line. If you have no router, say so; someone with one will try it.
-4. **Docs updated** in the same pull request: the page in `docs/` for that part, and [docs/NEXTSTEPS.md](docs/NEXTSTEPS.md) if what works has changed.
+1. **The tests pass**, and you say what else you tested. `sh tests/run.sh` takes a few seconds and needs no router (below). CI runs it on every push and pull request ([.github/workflows/test.yml](.github/workflows/test.yml)).
+2. **New behaviour has a test** where it can run without a router: the `.all` packer and the first-boot hook in `tests/`, the firmware installer in `tests/test-firmware-install.sh`.
+3. **It builds.** CI builds every pull request ([.github/workflows/build.yml](.github/workflows/build.yml)), about 1.5 to 2 hours without the builder image, and fails if any DSP firmware ends up in the image.
+4. **Tried on a router** if it touches the driver, the device tree, boot, flash or install: say what you ran, and with which modem at the other end of the line. If you have no router, say so; someone with one will try it.
+5. **Docs updated** in the same pull request: the page in `docs/` for that part, and [docs/NEXTSTEPS.md](docs/NEXTSTEPS.md) if what works has changed.
+
+## Testing without a router
+
+Needs python3, busybox (with `unzip`, `unlzma` and `cpio`), a C compiler and make; shellcheck and node are used if installed. No proprietary firmware is needed: the tests make stand-ins with the same structure.
+
+```
+sh tests/run.sh                        # everything, a few seconds
+python3 tests/test_mkdraytek.py        # the .all packer: DrayOS and DrayBoot's header and checksum rules
+sh tests/test-loader-header.sh         # the first-boot hook that shrinks the loader header
+sh tests/test-firmware-install.sh      # vdsl-firmware-install and extract-fw.py, with fake downloads
+sh tests/test-static.sh                # shell, Python and LuCI syntax, shellcheck, host builds of lacd and metanoia-ctl
+```
+
+The `lacd` bench scripts in `openwrt/package/network/lacd/test/` are not part of this: they need a Linux host set up with xl2tpd and network namespaces ([docs/LAC.md](docs/LAC.md#test-bench)).
 
 ## Building
 

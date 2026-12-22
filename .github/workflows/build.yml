@@ -1,8 +1,12 @@
 # Build the DrayTek Vigor 2850 OpenWrt image.
 #
-#   tag v*        -> public image, published as a GitHub Release
+#   tag v*        -> public image as a draft GitHub Release, once the tests
+#                    pass; check it, then publish it by hand
 #   pull request  -> public image as a workflow artifact (14 days), no release
 #   manual run    -> same as a pull request
+#
+# The draft also needs tests/run.sh to pass (test.yml, called below); test.yml
+# runs on its own for pushes and pull requests.
 #
 # Always PUBLIC=1: the Metanoia DSP firmware is proprietary and must not be in
 # anything published.  Published images download it on the router instead
@@ -154,8 +158,12 @@ jobs:
           retention-days: ${{ github.ref_type == 'tag' && 90 || 14 }}
           if-no-files-found: error
 
+  test:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    uses: ./.github/workflows/test.yml
+
   release:
-    needs: build
+    needs: [build, test]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
     permissions:
@@ -171,7 +179,7 @@ jobs:
           {
             echo "OpenWrt for the DrayTek Vigor 2850, ${{ needs.build.outputs.label }}."
             echo
-            echo "* \`V2850_openwrt_*.all\`: install from the stock DrayOS web interface (System Maintenance → Firmware Upgrade) or DrayBoot TFTP recovery — see docs/FLASHING.md."
+            echo "* \`V2850_openwrt_*.all\`: install from the stock DrayOS web interface (System Maintenance → Firmware Upgrade) or DrayBoot TFTP recovery: see [docs/INSTALL.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/INSTALL.md)."
             echo "* \`*-sysupgrade.bin\`: upgrade an existing install (sysupgrade / LuCI)."
             echo
             echo "**The VDSL DSP firmware is not included** (it is proprietary). After the first boot, with internet access on the LAN, use **Network → VDSL → Download VDSL firmware** or run \`vdsl-firmware-install --restart\`; it fetches Planet's firmware download and extracts it on the router."
@@ -186,4 +194,6 @@ jobs:
           files: out/*
           body_path: notes.md
           generate_release_notes: true
+          # a person checks the draft (notes, files) and publishes it
+          draft: true
           fail_on_unmatched_files: true
