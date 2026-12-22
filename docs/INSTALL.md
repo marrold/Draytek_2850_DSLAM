@@ -15,7 +15,7 @@ methods and full recovery), see [FLASHING.md](FLASHING.md).
 - A Vigor 2850 running DrayOS. Tested on DrayOS 3.8.8.2.
 - A computer with an Ethernet port, and a network cable.
 - The `V2850_openwrt_<version>.all` file from this project's
-  [GitHub Releases page](../../../releases/latest). Check it against `sha256sums.txt` from the same release.
+  [GitHub Releases page](https://github.com/marrold/Draytek_2850_DSLAM/releases/latest). Check it against `sha256sums.txt` from the same release.
 - After the install: a network with a DHCP server and internet access (your
   normal home or office LAN). OpenWrt gets its address by DHCP, and downloads
   the VDSL firmware from the internet (step 8).
