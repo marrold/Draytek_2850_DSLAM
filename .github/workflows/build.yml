@@ -5,8 +5,9 @@
 #   pull request  -> public image as a workflow artifact (14 days), no release
 #   manual run    -> same as a pull request
 #
-# The draft also needs tests/run.sh to pass (test.yml, called below); test.yml
-# runs on its own for pushes and pull requests.
+# The draft also needs tests/run.sh (test.yml) and the lacd bench
+# (lacd-bench.yml, about 12 minutes) to pass; both are called below, and also
+# run on their own (every push / pull requests touching lacd).
 #
 # Always PUBLIC=1: the Metanoia DSP firmware is proprietary and must not be in
 # anything published.  Published images download it on the router instead
@@ -162,8 +163,12 @@ jobs:
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     uses: ./.github/workflows/test.yml
 
+  lacd-bench:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    uses: ./.github/workflows/lacd-bench.yml
+
   release:
-    needs: [build, test]
+    needs: [build, test, lacd-bench]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-24.04
     permissions:
