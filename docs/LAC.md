@@ -81,7 +81,10 @@ enabled on the same interface.  LuCI: luci-app-lacd.
 LNS = xl2tpd + pppd on a Linux host; subscriber = a PPPoE client behind the
 VDSL line; success = the client gets an address from the LNS pool and the
 LNS's pppd logs the user's CHAP.  Scripted benches (netns clients, xl2tpd
-LNSes, FreeRADIUS) in `openwrt/package/network/lacd/test/`.
+LNSes, FreeRADIUS) in `openwrt/package/network/lacd/test/bench.sh`: it sets
+all of that up itself and passes or fails on the address each client gets.
+CI runs it on pull requests that touch lacd and before each release
+(`.github/workflows/lacd-bench.yml`).
 
 ## Status (2026-12-20/21)
 
@@ -105,7 +108,7 @@ PPPoE client = pppd in netns, LNS = xl2tpd + pppd on the same host):
 
 ## Robustness (2026-12-21)
 
-Bench script `openwrt/package/network/lacd/test/lacrobust.sh` (netns clients,
+Bench `openwrt/package/network/lacd/test/bench.sh robust` (netns clients,
 xl2tpd LNS on lo, iptables random drop on UDP 1701).  Bugs found and fixed:
 * tx queue was 8 fixed slots, no window: messages beyond 8 unacked were sent
   once and never retransmitted → ring queue + peer window.
@@ -165,7 +168,7 @@ config lns 'isp_a'
 Status: `tunnel NAME ADDR:PORT STATE SINCE LTID PTID` per LNS, `session ...
 <lns> <user>`.
 
-Bench (`test/steer-test.sh`): xl2tpd LNS a :1701 (10.88/16) and
+Bench (`test/bench.sh steer`): xl2tpd LNS a :1701 (10.88/16) and
 LNS b :1702 (10.89/16), pppd PPPoE clients in netns.  alice@a.example →
 10.88.0.10, bob@b.example → 10.89.0.10, carol@c.example rejected (or → a with
 `default a`); CHAP clients, refuse-chap (MS-CHAPv2) and PAP-only clients.
@@ -206,7 +209,7 @@ Not yet: failover to the next endpoint / priority group; hostnames as
 endpoints; RADIUS accounting from the LAC; several RADIUS servers.
 
 Tests:
-* Bench (FreeRADIUS 3.2.1, `test/rad-test.sh`): per user — dave
+* Bench (FreeRADIUS 3.2.1, `test/bench.sh radius`): per user — dave
   (RFC 2868, endpoint :1702) → LNS b, erin (Cisco vpdn) → LNS a, frank
   (accept, no tunnel) → default a, mallory (wrong password) and rita (not in
   RADIUS) refused; domain lookup — rita@r.example → b, x.example (no entry) →

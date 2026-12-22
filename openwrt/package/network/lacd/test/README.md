@@ -1,29 +1,15 @@
-# lacd test benches
+# lacd bench
 
-Run as root on a Linux host (kernel >= 5.13, `pppd` with `pppoe.so`, `xl2tpd`;
-`freeradius` for the RADIUS bench).  Subscribers are pppd PPPoE clients in
-network namespaces on a bridge `brlac`; the LNSes are xl2tpd + pppd on
-localhost.  Build lacd for the host first (`gcc -O2 -o lacd lacd.c md5.c`).
+`bench.sh` runs lacd, built for the host, against two xl2tpd LNSes on localhost, PPPoE clients (pppd) in network namespaces on a bridge, and FreeRADIUS. It sets all of that up itself and passes or fails on the address each client gets (LNS a hands out 10.88.x, LNS b 10.89.x).
 
-* `lacrobust.sh` — transparent mode, one LNS: 10-session burst, 5 % and 30 %
-  loss each way, LNS restart, LNS hang.
-* `steer-test.sh` — domain steering: LNS a = xl2tpd on :1701, LNS b = a second
-  xl2tpd (`-c /etc/xl2tpd-b/xl2tpd.conf`, `port = 1702`, its own `ip range`);
-  users alice@a.example → a, bob@b.example → b, carol@c.example → rejected
-  (`DEFAULT=a`: → a; `PAPONLY=1`: PAP-only clients; `AUTH=pap|chap|...`).
-* `rad-test.sh` — RADIUS steering (`MODE=user|domain`) against FreeRADIUS on
-  localhost (`testing123`), with users such as
-  ```
-  dave@x.example Cleartext-Password := "pw-d"
-  	Tunnel-Type:1 = L2TP, Tunnel-Medium-Type:1 = IP,
-  	Tunnel-Server-Endpoint:1 = "127.0.0.1:1702", Tunnel-Password:1 = "<l2tp secret>"
-  erin@x.example Cleartext-Password := "pw-e"
-  	Cisco-AVPair = "vpdn:tunnel-type=l2tp", Cisco-AVPair += "vpdn:ip-addresses=127.0.0.1",
-  	Cisco-AVPair += "vpdn:l2tp-tunnel-password=<l2tp secret>"
-  r.example Cleartext-Password := "cisco"
-  	Tunnel-Type:1 = L2TP, Tunnel-Medium-Type:1 = IP,
-  	Tunnel-Server-Endpoint:1 = "127.0.0.1:1702", Tunnel-Password:1 = "<l2tp secret>"
-  ```
-  (and the same users in the LNSes' chap-secrets / pap-secrets).
+```
+sudo ./bench.sh                  # all of it, about 12 minutes
+sudo ./bench.sh steer radius     # without the robustness run, about 3 minutes
+sudo KEEP=1 ./bench.sh steer     # keep the logs in /tmp/lacd-bench.*
+```
 
-The scripts read the L2TP tunnel secret from `/etc/xl2tpd/l2tp-secrets`.
+- `steer`: domain steering with CHAP, PAP-only and MS-CHAP-only clients; `default reject` and `default a`.
+- `radius`: RADIUS steering. User mode: RFC 2868 tunnel attributes, Cisco `vpdn` pairs, accept without a tunnel, wrong password, unknown user. Domain mode: the realm is looked up.
+- `robust`: transparent mode with 10 clients: a burst, 5 % and 30 % loss each way, the LNS restarting, the LNS hanging.
+
+Needs root, kernel 5.13 or later with `pppoe` and `l2tp_ppp`, pppd with `pppoe.so`, xl2tpd, freeradius, iptables and gcc. It replaces `/etc/ppp/chap-secrets`, `/etc/ppp/pap-secrets` and FreeRADIUS's users file while it runs and restores them afterwards, so run it on a VM, or let CI run it ([.github/workflows/lacd-bench.yml](../../../../../.github/workflows/lacd-bench.yml)). Stop the xl2tpd service first.
